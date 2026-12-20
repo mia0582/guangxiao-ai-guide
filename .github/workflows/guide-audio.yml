@@ -1,0 +1,152 @@
+name: Build multilingual audio guide
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - .github/workflows/guide-audio.yml
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install speech generator
+        run: python -m pip install --upgrade edge-tts
+      - name: Generate all 36 MP3 files and update player
+        run: |
+          python - <<'PY'
+          import asyncio, json, re
+          from pathlib import Path
+          import edge_tts
+
+          src = Path("index.html").read_text(encoding="utf-8")
+          match = re.search(r"const spots=(\[.*?\]);\s*const dictionaries", src, re.S)
+          if not match:
+              raise RuntimeError("Cannot locate original guide narration data.")
+          spots = json.loads(match.group(1))
+          assert len(spots) == 9 and all(len(s["t"]) == 4 for s in spots)
+          voices = ["zh-CN-XiaoxiaoNeural", "zh-HK-HiuMaanNeural",
+                    "en-US-JennyNeural", "ja-JP-NanamiNeural"]
+          site = Path("_site")
+          audio = site / "audio"
+          audio.mkdir(parents=True, exist_ok=True)
+
+          async def generate():
+              for s in spots:
+                  for i, voice in enumerate(voices):
+                      target = audio / f"{s['id']}-{i}.mp3"
+                      for attempt in range(3):
+                          try:
+                              await edge_tts.Communicate(
+                                  s["t"][i], voice, rate="-5%"
+                              ).save(str(target))
+                              if target.stat().st_size < 1024:
+                                  raise RuntimeError("Empty or incomplete audio")
+                              print("Created", target.name, flush=True)
+                              break
+                          except Exception:
+                              target.unlink(missing_ok=True)
+                              if attempt == 2:
+                                  raise
+                              await asyncio.sleep(3 * (attempt + 1))
+                      await asyncio.sleep(0.5)
+              assert len(list(audio.glob("*.mp3"))) == 36
+
+          asyncio.run(generate())
+
+          replacement = r"""const guideAudio = new Audio();
+          guideAudio.preload = "auto";
+          let playTicket = 0;
+          function stopSpeech(){
+            playTicket++;
+            $("audioFeedback").textContent="";
+            guideAudio.pause();
+            guideAudio.removeAttribute("src");
+            guideAudio.load();
+            speaking=false;
+            $("currentPanel").classList.remove("playing");
+            $("play").textContent=d.play;
+          }
+          function audioMessage(message){
+            $("audioFeedback").textContent=message;
+          }
+          function speak(){
+            stopSpeech();
+            const ticket=playTicket;
+            const labels=[
+              ["正在加载讲解…","正在播放","播放失败，请重新点击播放并检查网络或媒体音量。"],
+              ["正在載入講解…","正在播放","播放失敗，請重新撳播放並檢查網絡或媒體音量。"],
+              ["Loading narration…","Playing","Playback failed. Tap Play again and check your connection and media volume."],
+              ["音声を読み込み中…","再生中","再生できません。再生ボタンを押し直し、通信と音量をご確認ください。"]
+            ][lang];
+            audioMessage(labels[0]);
+            guideAudio.src="audio/"+spots[active].id+"-"+lang+".mp3";
+            guideAudio.onended=()=>{
+              if(ticket!==playTicket)return;
+              speaking=false;
+              $("currentPanel").classList.remove("playing");
+              $("play").textContent=d.play;
+              audioMessage("");
+            };
+            guideAudio.onerror=()=>{
+              if(ticket!==playTicket)return;
+              speaking=false;
+              $("currentPanel").classList.remove("playing");
+              $("play").textContent=d.play;
+              audioMessage(labels[2]);
+            };
+            guideAudio.play().then(()=>{
+              if(ticket!==playTicket)return;
+              speaking=true;
+              $("currentPanel").classList.add("playing");
+              $("play").textContent=d.playing;
+              audioMessage(labels[1]);
+            }).catch(()=>{
+              if(ticket!==playTicket)return;
+              speaking=false;
+              $("currentPanel").classList.remove("playing");
+              $("play").textContent=d.play;
+              audioMessage(labels[2]);
+            });
+          }"""
+          start = src.index("function stopSpeech(){")
+          end = src.index("function activate(", start)
+          src = src[:start] + replacement + "\n" + src[end:]
+          anchor = '<label class="auto">'
+          assert anchor in src
+          src = src.replace(anchor, '<p id="audioFeedback" aria-live="polite" style="font-size:12px;color:#716f62;margin:8px 0"></p>' + anchor, 1)
+          src = src.replace("语音使用浏览器语音合成，语种可用性取决于设备。", "语音采用预先生成的多语言 MP3 配音。自动播放取决于浏览器权限。")
+          src = src.replace("語音取決於裝置。", "語音採用預先生成嘅多語言 MP3 配音。")
+          src = src.replace("Audio depends on device voices.", "Audio is pre-generated as multilingual MP3 files. Auto-play depends on browser permissions.")
+          src = src.replace("音声は端末に依存します。", "音声は事前に生成した多言語MP3です。")
+          src = src.replace("DEMO 0.1", "DEMO 0.2 / MP3")
+          (site / "index.html").write_text(src, encoding="utf-8")
+          (site / ".nojekyll").touch()
+          PY
+      - name: Upload website
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
