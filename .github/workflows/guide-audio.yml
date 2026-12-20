@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -30,119 +30,195 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Restore previously generated audio
+        uses: actions/cache/restore@v4
+        with:
+          path: .guide-audio-cache
+          key: guide-mp3-v3-${{ hashFiles('index.html') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            guide-mp3-v3-${{ hashFiles('index.html') }}-
       - name: Install speech generator
         run: python -m pip install --upgrade edge-tts
-      - name: Generate all 36 MP3 files and update player
+      - name: Generate audio with fallback voices
         run: |
           python - <<'PY'
-          import asyncio, json, re
+          import asyncio, json, re, shutil, inspect, time
           from pathlib import Path
           import edge_tts
 
           src = Path("index.html").read_text(encoding="utf-8")
           match = re.search(r"const spots=(\[.*?\]);\s*const dictionaries", src, re.S)
           if not match:
-              raise RuntimeError("Cannot locate original guide narration data.")
+              raise RuntimeError("Original narration data not found")
           spots = json.loads(match.group(1))
           assert len(spots) == 9 and all(len(s["t"]) == 4 for s in spots)
-          voices = ["zh-CN-XiaoxiaoNeural", "zh-HK-HiuMaanNeural",
-                    "en-US-JennyNeural", "ja-JP-NanamiNeural"]
+          voices = [
+              ["zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural"],
+              ["zh-HK-HiuGaaiNeural", "zh-HK-WanLungNeural", "zh-HK-HiuMaanNeural"],
+              ["en-US-JennyNeural", "en-US-GuyNeural"],
+              ["ja-JP-NanamiNeural", "ja-JP-KeitaNeural"],
+          ]
+          audio = Path(".guide-audio-cache")
+          audio.mkdir(exist_ok=True)
           site = Path("_site")
-          audio = site / "audio"
-          audio.mkdir(parents=True, exist_ok=True)
+          (site / "audio").mkdir(parents=True, exist_ok=True)
+          expected = {f"{s['id']}-{i}.mp3" for s in spots for i in range(4)}
+
+          def valid(path):
+              if not path.is_file() or path.stat().st_size < 1024:
+                  return False
+              with path.open("rb") as f:
+                  header = f.read(3)
+              return header == b"ID3" or (header[0] == 255 and header[1] & 224 == 224)
 
           async def generate():
-              for s in spots:
-                  for i, voice in enumerate(voices):
-                      target = audio / f"{s['id']}-{i}.mp3"
-                      for attempt in range(3):
+              # Complete Mandarin first, then English, Japanese, and Cantonese.
+              # Stop requesting a language after two consecutive failures; rerun later.
+              deadline = time.monotonic() + 900
+              for i in (0, 2, 3, 1):
+                  failures = 0
+                  preferred = 0
+                  for s in spots:
+                      name = f"{s['id']}-{i}.mp3"
+                      dest = audio / name
+                      if valid(dest):
+                          print("Cached", name, flush=True)
+                          failures = 0
+                          continue
+                      if time.monotonic() >= deadline:
+                          print('Time budget reached; preserving completed audio.', flush=True)
+                          return
+                      if failures >= 2:
+                          print("Deferred after consecutive service errors:", name, flush=True)
+                          continue
+                      temp = audio / (name + ".part")
+                      success = False
+                      for offset in range(2):
+                          voice_idx = (preferred + offset) % len(voices[i])
+                          voice = voices[i][voice_idx]
+                          temp.unlink(missing_ok=True)
                           try:
-                              await edge_tts.Communicate(
-                                  s["t"][i], voice, rate="-5%"
-                              ).save(str(target))
-                              if target.stat().st_size < 1024:
-                                  raise RuntimeError("Empty or incomplete audio")
-                              print("Created", target.name, flush=True)
+                              options = {"rate": "-5%"}
+                              if "max_retries" in inspect.signature(edge_tts.Communicate).parameters:
+                                  options.update(max_retries=1, retry_delay=2.0)
+                              req = edge_tts.Communicate(s["t"][i], voice, **options)
+                              await asyncio.wait_for(req.save(str(temp)), timeout=40)
+                              if not valid(temp):
+                                  raise RuntimeError("Missing or invalid MP3")
+                              temp.replace(dest)
+                              preferred = voice_idx
+                              success = True
+                              print("Created", name, voice, flush=True)
                               break
-                          except Exception:
-                              target.unlink(missing_ok=True)
-                              if attempt == 2:
-                                  raise
-                              await asyncio.sleep(3 * (attempt + 1))
-                      await asyncio.sleep(0.5)
-              assert len(list(audio.glob("*.mp3"))) == 36
+                          except Exception as e:
+                              temp.unlink(missing_ok=True)
+                              print("Warning:", name, voice, type(e).__name__, str(e)[:350], flush=True)
+                              if offset == 0:
+                                  await asyncio.sleep(8)
+                      failures = 0 if success else failures + 1
+                      await asyncio.sleep(3 if success else 12)
 
           asyncio.run(generate())
+          available = sorted(p.name for p in audio.glob("*.mp3") if p.name in expected and valid(p))
+          for name in available:
+              shutil.copy2(audio / name, site / "audio" / name)
+          for i, lang in enumerate(["Mandarin", "Cantonese", "English", "Japanese"]):
+              print(f"{lang}: {sum(n.endswith(f'-{i}.mp3') for n in available)}/9", flush=True)
+          print(f"Audio ready: {len(available)}/36", flush=True)
+          if not available:
+              raise RuntimeError("No usable audio was generated; leaving the previous website deployed.")
 
-          replacement = r"""const guideAudio = new Audio();
+          replacement = r"""const availableAudio = new Set(__AVAILABLE_AUDIO__);
+          const guideAudio = new Audio();
           guideAudio.preload = "auto";
-          let playTicket = 0;
+          let audioTicket = 0;
+          const audioLabels = [
+           ["正在加载讲解…","正在播放 MP3","点击播放重试，或检查网络和媒体音量。","该景点 MP3 暂未生成，正在尝试设备语音。","设备语音不可用，暂请阅读文字讲解。","正在播放设备语音"],
+           ["正在載入講解…","正在播放 MP3","請重新撳播放，或檢查網絡同媒體音量。","呢個景點 MP3 暫未生成，正嘗試裝置語音。","裝置語音不可用，請先睇文字講解。","正在播放裝置語音"],
+           ["Loading narration…","Playing MP3","Tap Play again and check your connection and media volume.","MP3 not ready. Trying device speech.","Device speech unavailable. Please read the narration.","Playing device speech"],
+           ["音声を読み込み中…","MP3再生中","再生を押し直し、通信と音量をご確認ください。","MP3未生成。端末の音声を試します。","端末音声を利用できません。解説文をご覧ください。","端末音声を再生中"]
+          ];
+          function audioMessage(message){$("audioFeedback").textContent=message;}
+          function setPlaying(on){
+            speaking=on;
+            $("currentPanel").classList.toggle("playing",on);
+            $("play").textContent=on?d.playing:d.play;
+          }
           function stopSpeech(){
-            playTicket++;
-            $("audioFeedback").textContent="";
+            audioTicket++;
+            guideAudio.onended=null;guideAudio.onerror=null;
             guideAudio.pause();
             guideAudio.removeAttribute("src");
             guideAudio.load();
-            speaking=false;
-            $("currentPanel").classList.remove("playing");
-            $("play").textContent=d.play;
+            const old=utterance;utterance=null;
+            if("speechSynthesis" in window && old)window.speechSynthesis.cancel();
+            setPlaying(false);audioMessage("");
           }
-          function audioMessage(message){
-            $("audioFeedback").textContent=message;
+          function fallbackSpeech(ticket){
+            if(ticket!==audioTicket)return;
+            const labels=audioLabels[lang];
+            audioMessage(labels[3]);
+            if(!("speechSynthesis" in window)){audioMessage(labels[4]);return}
+            const preferences=[["zh-CN","cmn-CN","zh"],["yue-HK","yue","zh-HK"],["en-US","en-GB","en"],["ja-JP","ja"]][lang];
+            const syn=window.speechSynthesis;
+            const vs=syn.getVoices();
+            const voice=preferences.map(p=>vs.find(v=>v.lang.toLowerCase()===p.toLowerCase())||vs.find(v=>v.lang.toLowerCase().startsWith(p.toLowerCase()+"-"))).find(Boolean);
+            if(!voice && vs.length){audioMessage(labels[4]);return}
+            const u=new SpeechSynthesisUtterance(spots[active].t[lang]);
+            u.lang=preferences[0];if(voice)u.voice=voice;u.rate=.95;
+            utterance=u;
+            let started=false;
+            u.onstart=()=>{if(ticket===audioTicket&&utterance===u){started=true;setPlaying(true);audioMessage(labels[5])}};
+            u.onend=()=>{if(ticket===audioTicket&&utterance===u){utterance=null;setPlaying(false);audioMessage("")}};
+            u.onerror=()=>{if(ticket===audioTicket&&utterance===u){utterance=null;setPlaying(false);audioMessage(labels[4])}};
+            try{syn.speak(u)}catch(e){utterance=null;audioMessage(labels[4]);return}
+            setTimeout(()=>{if(ticket===audioTicket&&utterance===u&&!started){utterance=null;syn.cancel();setPlaying(false);audioMessage(labels[4])}},6000);
           }
           function speak(){
             stopSpeech();
-            const ticket=playTicket;
-            const labels=[
-              ["正在加载讲解…","正在播放","播放失败，请重新点击播放并检查网络或媒体音量。"],
-              ["正在載入講解…","正在播放","播放失敗，請重新撳播放並檢查網絡或媒體音量。"],
-              ["Loading narration…","Playing","Playback failed. Tap Play again and check your connection and media volume."],
-              ["音声を読み込み中…","再生中","再生できません。再生ボタンを押し直し、通信と音量をご確認ください。"]
-            ][lang];
+            const ticket=audioTicket;
+            const labels=audioLabels[lang];
+            const key=spots[active].id+"-"+lang+".mp3";
+            if(!availableAudio.has(key)){fallbackSpeech(ticket);return}
             audioMessage(labels[0]);
-            guideAudio.src="audio/"+spots[active].id+"-"+lang+".mp3";
             guideAudio.onended=()=>{
-              if(ticket!==playTicket)return;
-              speaking=false;
-              $("currentPanel").classList.remove("playing");
-              $("play").textContent=d.play;
-              audioMessage("");
+              if(ticket!==audioTicket)return;
+              setPlaying(false);audioMessage("");
             };
             guideAudio.onerror=()=>{
-              if(ticket!==playTicket)return;
-              speaking=false;
-              $("currentPanel").classList.remove("playing");
-              $("play").textContent=d.play;
-              audioMessage(labels[2]);
+              if(ticket!==audioTicket)return;
+              setPlaying(false);audioMessage(labels[2]);
             };
+            guideAudio.src="audio/"+key;
             guideAudio.play().then(()=>{
-              if(ticket!==playTicket)return;
-              speaking=true;
-              $("currentPanel").classList.add("playing");
-              $("play").textContent=d.playing;
-              audioMessage(labels[1]);
+              if(ticket!==audioTicket)return;
+              setPlaying(true);audioMessage(labels[1]);
             }).catch(()=>{
-              if(ticket!==playTicket)return;
-              speaking=false;
-              $("currentPanel").classList.remove("playing");
-              $("play").textContent=d.play;
-              audioMessage(labels[2]);
+              if(ticket!==audioTicket)return;
+              setPlaying(false);audioMessage(labels[2]);
             });
           }"""
+          replacement = replacement.replace("__AVAILABLE_AUDIO__", json.dumps(available))
           start = src.index("function stopSpeech(){")
           end = src.index("function activate(", start)
           src = src[:start] + replacement + "\n" + src[end:]
           anchor = '<label class="auto">'
           assert anchor in src
           src = src.replace(anchor, '<p id="audioFeedback" aria-live="polite" style="font-size:12px;color:#716f62;margin:8px 0"></p>' + anchor, 1)
-          src = src.replace("语音使用浏览器语音合成，语种可用性取决于设备。", "语音采用预先生成的多语言 MP3 配音。自动播放取决于浏览器权限。")
-          src = src.replace("語音取決於裝置。", "語音採用預先生成嘅多語言 MP3 配音。")
-          src = src.replace("Audio depends on device voices.", "Audio is pre-generated as multilingual MP3 files. Auto-play depends on browser permissions.")
-          src = src.replace("音声は端末に依存します。", "音声は事前に生成した多言語MP3です。")
-          src = src.replace("DEMO 0.1", "DEMO 0.2 / MP3")
+          src = src.replace("语音使用浏览器语音合成，语种可用性取决于设备。", "优先播放已生成的 MP3；暂缺音频时尝试设备语音。自动播放取决于浏览器权限。")
+          src = src.replace("語音取決於裝置。", "優先播放 MP3，缺少音頻時嘗試裝置語音。")
+          src = src.replace("Audio depends on device voices.", "MP3 is preferred; missing files fall back to device speech.")
+          src = src.replace("音声は端末に依存します。", "MP3を優先し、未生成の場合は端末音声を試します。")
+          src = src.replace("DEMO 0.1", f"DEMO 0.3 / MP3 {len(available)}/36")
           (site / "index.html").write_text(src, encoding="utf-8")
           (site / ".nojekyll").touch()
           PY
+      - name: Cache successful audio files
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: .guide-audio-cache
+          key: guide-mp3-v3-${{ hashFiles('index.html') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload website
         uses: actions/upload-pages-artifact@v4
         with:
