@@ -1,22 +1,20 @@
-name: Build multilingual audio guide
-
+# Guangxiao Temple V7. This workflow embeds the complete new website.
+# Replace .github/workflows/guide-audio.yml with this entire file.
+name: Guangxiao V7 - Twelve-stop route and audio
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - index.html
       - .github/workflows/guide-audio.yml
-
+      - index.html
 permissions:
   contents: read
   pages: write
   id-token: write
-
 concurrency:
   group: pages
   cancel-in-progress: false
-
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
@@ -30,199 +28,348 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Restore previously generated audio
+      - name: Restore successful neural audio
         uses: actions/cache/restore@v4
+        continue-on-error: true
         with:
-          path: .guide-audio-cache
-          key: guide-mp3-v3-${{ hashFiles('index.html') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .guide-audio-v6-cache
+          key: gx-v7-audio-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            guide-mp3-v3-${{ hashFiles('index.html') }}-
-      - name: Install speech generator
+            gx-v7-audio-
+            gx-v6-audio-
+      - name: Install neural speech generator
+        continue-on-error: true
         run: python -m pip install --upgrade edge-tts
-      - name: Generate audio with fallback voices
+      - name: Install offline audio fallback
+        continue-on-error: true
         run: |
-          python - <<'PY'
-          import asyncio, json, re, shutil, inspect, time
-          from pathlib import Path
-          import edge_tts
+          sudo apt-get update
+          sudo apt-get install -y espeak-ng lame
+      - name: Install Japanese offline speech fallback
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y open-jtalk open-jtalk-mecab-naist-jdic hts-voice-nitech-jp-atr503-m001
+      - name: Build V7 map and complete multilingual website
+        run: |
+          mkdir -p _site/audio
+          cat > _site/index.html <<'GXHTML'
+          <!doctype html>
+          <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#243e35"><title>光孝 · 随行 V7</title>
+          <style>
+          :root{--ink:#243e35;--green:#32664f;--gold:#ae894d;--red:#a35444;--paper:#f5f1e6;--white:#fffdf8;--line:#e5dfd0;--muted:#777464;--shadow:0 8px 24px #293b3210}*{box-sizing:border-box}body{margin:0;background:#eae9df;color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}button,select,input,textarea{font:inherit}button,select{cursor:pointer}button{border:0;color:inherit}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #cfad68;outline-offset:3px}button:disabled{opacity:.42;cursor:not-allowed}a{color:var(--green);overflow-wrap:anywhere}h1,h2,p{margin:0}.shell{max-width:1020px;margin:auto;padding:14px 14px 38px}.hero{padding:22px 22px 19px;background:var(--ink);color:#f9f4e8;border-radius:20px;position:relative;overflow:hidden;box-shadow:var(--shadow)}.hero:after{content:"";position:absolute;width:220px;height:220px;right:-85px;bottom:-122px;border:1px solid #bca76c66;border-radius:50%;box-shadow:0 0 0 22px #bca76c14,0 0 0 44px #bca76c0e;pointer-events:none}.brand{font-size:10px;letter-spacing:.16em;color:#e5ca91;display:flex;gap:10px;align-items:center}.seal{border:1px solid #c9aa63;border-radius:5px;padding:2px 6px;font:17px Georgia,serif}.hero h1{font:600 clamp(29px,6vw,43px)/1.3 Georgia,"Songti SC","SimSun",serif;margin:9px 0 4px}.hero p{font-size:13px;color:#dfdfd3}.topbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;position:relative;z-index:1}.topbar select,.topbar button{background:#ffffff15;color:#fff;border:1px solid #879487;border-radius:8px;padding:8px 10px;font-size:12px}.topbar select option{background:#fff;color:var(--ink)}.topbar button.active{background:#e8d3a1;color:#263c32;border-color:#e8d3a1;font-weight:700}.layout{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,1fr);gap:12px;margin-top:12px;align-items:start}.panel{background:var(--white);border:1px solid var(--line);border-radius:17px;box-shadow:var(--shadow);padding:15px;min-width:0}.section{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:9px}.section h2{font-size:16px}.tag{font-size:11px;color:#54705b;background:#e9eee2;border-radius:99px;padding:3px 9px;white-space:nowrap}.map{border-radius:12px;overflow:hidden;border:1px solid #dbd6c4;background:#efeddf}.map svg{width:100%;height:auto;display:block}.note{font-size:11px;color:var(--muted);margin:8px 0}.controls{display:flex;gap:6px;flex-wrap:wrap}.secondary,.primary,.outline{border-radius:9px;padding:9px 11px;font-size:12px;font-weight:650;min-height:40px}.secondary{background:#efeadd;border:1px solid #e1dac8}.primary{background:var(--green);color:#fff}.outline{background:transparent;border:1px solid #dcd7c9}.mapPin{cursor:pointer}.mapPin:focus-visible{outline:none}.mapPin:focus-visible .pinCircle{stroke:#d3a458;stroke-width:4}.pinCircle{fill:#fffdf5;stroke:#a35444;stroke-width:2}.mapPin.active .pinCircle{fill:#a35444;stroke:#fff;stroke-width:2.5}.pinNum{font:bold 12px sans-serif;fill:#8b4536;text-anchor:middle;dominant-baseline:central;pointer-events:none}.mapPin.active .pinNum{fill:white}.mapName{font:700 11px sans-serif;fill:#364b3f;text-anchor:middle;paint-order:stroke;stroke:#f5f1e6;stroke-width:3.3;stroke-linejoin:round;pointer-events:none}.locationDot{pointer-events:none}.locationDot circle:first-child{fill:#3f82bd;opacity:.2}.locationDot circle:last-child{fill:#3f82bd;stroke:#fff;stroke-width:2}.gps{padding:10px;border:1px dashed #c9bda3;background:#faf7ec;border-radius:10px;margin-top:10px}.gps select,.gps textarea{width:100%;border:1px solid #ddd5c3;background:white;border-radius:7px;padding:7px;color:var(--ink);font-size:12px}.gps textarea{min-height:60px;margin-top:6px}.gps .controls{margin-top:6px}.status{padding:7px 9px;background:#f3efe5;border-radius:7px;font-size:11px;color:#6b685b;margin:8px 0 0;overflow-wrap:anywhere}.counter{color:#9b7b3f;font-size:12px;letter-spacing:.1em;font-weight:700}.spotTitle{font:600 clamp(24px,5vw,33px)/1.3 Georgia,"Songti SC","SimSun",serif;margin:7px 0 2px}.topic{color:#96764d;font-size:12px}.wave{display:flex;align-items:center;justify-content:center;gap:3px;height:34px;background:#f1ede2;border-radius:9px;margin:13px 0 10px}.wave i{height:var(--h);width:3px;border-radius:4px;background:#91ab94}.playing .wave i{animation:wave .7s infinite alternate;animation-delay:var(--d)}@keyframes wave{to{transform:scaleY(.45)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}.player{border:1px solid var(--line);border-radius:12px;padding:10px;background:#faf8f1}.audioRow{display:flex;gap:8px;align-items:center}.skip{flex:0 0 72px;width:72px;min-height:44px;padding:3px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid #ddd6c4;border-radius:9px;background:#f2eee3;color:var(--ink);font-size:10px;line-height:1.2}.skip svg{width:21px;height:21px}.play{flex:1;min-width:0;min-height:44px;border-radius:9px;background:var(--green);color:#fff;padding:8px 5px;font-size:13px;font-weight:700;overflow-wrap:anywhere}.times{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}.times input{min-width:0;flex:1;height:22px;accent-color:var(--green);cursor:pointer}.speedRow{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:8px}.speedRow span{font-size:11px;color:var(--muted)}.speeds{display:flex;gap:4px;flex-wrap:wrap}.speed{padding:4px 7px;border-radius:6px;background:#ebe7dc;font-size:11px;font-weight:650;min-height:30px}.speed.active{background:var(--green);color:#fff}.auto{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted);margin-top:10px}.auto input{accent-color:var(--green);width:16px;height:16px}.narration{margin-top:14px;line-height:1.85;white-space:pre-line;font-size:14px}.nextline{border-top:1px solid var(--line);margin-top:14px;padding-top:10px;font-size:12px;color:var(--muted)}.routePanel{grid-column:1/-1}.routegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.routeitem{background:#f5f1e7;border:1px solid transparent;border-radius:10px;text-align:left;padding:9px 8px;display:flex;align-items:center;gap:7px;min-width:0;min-height:53px}.routeitem.active{border-color:#8ba58b;background:#e7eee2}.routeitem .num{flex:0 0 26px;height:26px;border-radius:7px;background:#fffdf7;border:1px solid #d7cbb4;display:grid;place-items:center;font-size:12px}.routeitem.active .num{background:var(--green);color:#fff}.routeitem .rname{font-weight:700;font-size:12px;line-height:1.35;overflow-wrap:anywhere}.routeitem .rdesc{font-size:10px;color:var(--muted);overflow-wrap:anywhere}.visitedMark{font-size:11px;color:var(--green);margin-left:auto}.tourProgress{height:5px;background:#e9e5da;border-radius:10px;overflow:hidden;margin:9px 0 4px}.tourProgress div{height:100%;background:#a48a54}.foot{font-size:11px;color:var(--muted);line-height:1.7;margin:16px 3px}.foot details{border-top:1px solid #d8d2c1;padding-top:8px}.foot summary{font-weight:700;color:var(--green);cursor:pointer}.foot a{display:inline-block;margin-right:12px}.foot p{margin:7px 0}[hidden]{display:none!important}
+          @media(max-width:680px){.shell{padding:9px 9px 25px}.layout{grid-template-columns:minmax(0,1fr)}.hero{padding:17px}.panel{padding:12px}.routegrid{grid-template-columns:repeat(2,minmax(0,1fr))}.routePanel{grid-column:auto}.spotTitle{font-size:28px}}
+          @media(max-width:350px){.audioRow{gap:5px}.skip{width:72px;flex-basis:72px}.panel{padding:10px}.player{padding:8px}.routegrid{grid-template-columns:1fr 1fr}.speedRow{gap:4px}}
+          </style></head>
+          <body><main class="shell"><header class="hero"><div class="brand"><span class="seal">光</span> GUANGXIAO · CULTURAL GUIDE <span>V7</span></div><h1 data-i="title"></h1><p data-i="subtitle"></p><div class="topbar"><select id="language" aria-label="Language"><option value="0">普通话</option><option value="1">粵語</option><option value="2">English</option><option value="3">日本語</option></select><button id="simMode" data-i="sim"></button><button id="gpsMode" data-i="gps"></button></div></header>
+          <div class="layout"><section class="panel"><div class="section"><h2 data-i="map"></h2><span class="tag" id="modeTag"></span></div>
+          <div class="map"><svg id="mapSvg" viewBox="0 0 400 525" role="group" aria-label="Twelve-stop temple route">
+          <defs>
+          <pattern id="paving" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M0 0H18M0 0V18" fill="none" stroke="#e3dfcf" stroke-width=".7"/></pattern>
+          <marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3 0 6Z" fill="#a35444"/></marker>
+          <g id="tree"><ellipse cx="2" cy="11" rx="10" ry="3" fill="#b7c0a3"/><path d="M0 2v10" stroke="#9a8563" stroke-width="2"/><circle cx="-5" cy="-1" r="7" fill="#9eae8e"/><circle cx="4" cy="-2" r="8" fill="#849e7d"/><circle cx="0" cy="-8" r="6" fill="#a8b79a"/></g>
+          <g id="hall"><rect x="-35" y="0" width="70" height="21" rx="1.5" fill="#e5cbb0" stroke="#9e8d74" stroke-width=".8"/><path d="M-39 0Q-31-5-27-15H27Q31-5 39 0Q20 3 0 1Q-20 3-39 0Z" fill="#648977" stroke="#3f6958" stroke-width="1.2"/><path d="M-26-15H26M-20-12H20" fill="none" stroke="#b6c0a2" stroke-width="1"/><path d="M-28 3V20M-14 3V20M0 3V20M14 3V20M28 3V20" stroke="#9c5a47" stroke-width="3"/><path d="M-38 22H38" stroke="#b0a18b" stroke-width="2"/><path d="M-8 6H8V20H-8Z" fill="#785f4e"/><path d="M-4 8V19M4 8V19" stroke="#bda18a" stroke-width="1"/></g>
+          <g id="bigHall"><rect x="-52" y="0" width="104" height="27" rx="1" fill="#e6d0b0" stroke="#a28e69"/><path d="M-58 0Q-45-5-39-17H39Q45-5 58 0Q35 4 0 1Q-35 4-58 0Z" fill="#bc9b5e" stroke="#8d754b" stroke-width="1.3"/><path d="M-43-15Q-33-21-28-31H28Q33-21 43-15Q20-12 0-14Q-20-12-43-15Z" fill="#d0b375" stroke="#8d754b" stroke-width="1.3"/><path d="M-28-31H28" stroke="#947743" stroke-width="2"/><path d="M-44 4V26M-29 4V26M-14 4V26M0 4V26M14 4V26M29 4V26M44 4V26" stroke="#a35c49" stroke-width="3"/><path d="M-10 6H10V27H-10Z" fill="#765b48"/><path d="M-57 28H57M-52 31H52" stroke="#b4a48a" stroke-width="1.5"/></g>
+          <g id="chebulaIcon"><ellipse cx="0" cy="12" rx="20" ry="4" fill="#c7c9ad"/><path d="M-3 12L-2-4L-11-12M2 10L5-4L12-10" fill="none" stroke="#866b4b" stroke-width="3" stroke-linecap="round"/><path d="M-21-7Q-23-20-11-24Q-3-32 7-25Q23-27 24-12Q29 0 15 2Q1 8-13 3Q-24 3-21-7Z" fill="#779765" stroke="#587853"/><path d="M-17-13Q-14-22-5-20M5-21Q15-23 18-13M-11-6Q-6-11 1-9" stroke="#aebd83" stroke-width="1.5" fill="none"/><g fill="#c7ad59" stroke="#8e854d" stroke-width=".6"><ellipse cx="-11" cy="-9" rx="2.7" ry="4"/><ellipse cx="4" cy="-16" rx="2.7" ry="4"/><ellipse cx="15" cy="-6" rx="2.7" ry="4"/></g></g>
+          <g id="bodhiIcon"><ellipse cx="0" cy="12" rx="23" ry="4" fill="#c7c9ad"/><path d="M-5 12Q-1 0-4-8L-14-19M3 12Q1 1 5-7L14-19" fill="none" stroke="#866b4b" stroke-width="4" stroke-linecap="round"/><path d="M-23-9Q-27-23-13-27Q-7-34 2-28Q16-36 24-23Q34-11 23-2Q12 8-1 1Q-16 7-23-9Z" fill="#769972" stroke="#55795b"/><g fill="#b4c58f" stroke="#68895c" stroke-width=".6"><path d="M-12-18C-18-23-23-14-12-8C-1-15-6-23-12-18Z"/><path d="M5-24C-1-29-6-20 5-14C16-20 11-29 5-24Z"/><path d="M16-10C10-15 5-6 16 0C27-6 22-15 16-10Z"/></g></g>
+          <g id="hairTower"><ellipse cx="0" cy="12" rx="16" ry="3.5" fill="#c7c9ad"/><path d="M0-49L-2-43H2Z" fill="#a98b57" stroke="#78634e" stroke-width=".7"/><g fill="#d3b798" stroke="#8e775d" stroke-width=".7"><path d="M-5 -41H5L3.5 -39H-3.5Z"/><rect x="-3" y="-39" width="6" height="5"/><path d="M-1.5 -34V-37Q0 -39 1.5 -37V-34Z" fill="#92765b"/><path d="M-6 -34H6L4.5 -32H-4.5Z"/><rect x="-4" y="-32" width="8" height="5"/><path d="M-1.5 -27V-30Q0 -32 1.5 -30V-27Z" fill="#92765b"/><path d="M-7 -27H7L5.5 -25H-5.5Z"/><rect x="-5" y="-25" width="10" height="5"/><path d="M-1.5 -20V-23Q0 -25 1.5 -23V-20Z" fill="#92765b"/><path d="M-8 -20H8L6.5 -18H-6.5Z"/><rect x="-6" y="-18" width="12" height="5"/><path d="M-1.5 -13V-16Q0 -18 1.5 -16V-13Z" fill="#92765b"/><path d="M-9 -13H9L7.5 -11H-7.5Z"/><rect x="-7" y="-11" width="14" height="5"/><path d="M-1.5 -6V-9Q0 -11 1.5 -9V-6Z" fill="#92765b"/><path d="M-10 -6H10L8.5 -4H-8.5Z"/><rect x="-8" y="-4" width="16" height="5"/><path d="M-1.5 1V-2Q0 -4 1.5 -2V1Z" fill="#92765b"/><path d="M-11 1H11L9.5 3H-9.5Z"/><rect x="-9" y="3" width="18" height="5"/><path d="M-1.5 8V5Q0 3 1.5 5V8Z" fill="#92765b"/></g><rect x="-14" y="8" width="28" height="4" rx="1" fill="#b7a084" stroke="#8e775d" stroke-width=".7"/></g>
+          </defs>
+          <rect width="400" height="525" fill="#f1eee1"/><rect x="25" y="31" width="350" height="449" rx="11" fill="#e6e7d5" stroke="#b9bca5" stroke-width="1.5"/>
+          <rect x="33" y="39" width="334" height="434" rx="8" fill="url(#paving)" opacity=".7"/>
+          <path d="M200 476V46M87 427V78M313 427V78M87 103H313M87 384H313M87 300H313" stroke="#f8f5e9" stroke-width="22" fill="none" stroke-linejoin="round"/>
+          <rect x="132" y="123" width="136" height="220" rx="5" fill="#eee8d7" stroke="#c8c5ad" stroke-width="1"/>
+          <g opacity=".9"><use href="#tree" x="42" y="53"/><use href="#tree" x="42" y="170"/><use href="#tree" x="43" y="387"/><use href="#tree" x="358" y="53"/><use href="#tree" x="358" y="170"/><use href="#tree" x="358" y="387"/><use href="#tree" x="145" y="364"/><use href="#tree" x="255" y="364"/><use href="#tree" x="115" y="457"/><use href="#tree" x="280" y="457"/></g>
+          <path d="M35 435H157M243 435H365M35 475H157M243 475H365" stroke="#a4ab93" stroke-width="5" stroke-linecap="round"/>
+          <g id="buildings"></g>
+          <g id="routeLines" fill="none" stroke="#a35444" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"></g>
+          <use href="#hall" transform="translate(200 470) scale(1.12 .85)"/>
+          <path d="M200 510V493" stroke="#a35444" stroke-width="2" marker-end="url(#arrow)"/><text id="entranceMap" class="mapName" x="200" y="520"></text>
+          <path d="M330 486V502" stroke="#a35444" stroke-width="2" marker-end="url(#arrow)"/><text id="exitMap" class="mapName" x="330" y="516"></text>
+          <g id="pins"></g><g class="locationDot" id="locationDot"><circle r="12"/><circle r="5"/></g>
 
-          src = Path("index.html").read_text(encoding="utf-8")
-          match = re.search(r"const spots=(\[.*?\]);\s*const dictionaries", src, re.S)
-          if not match:
-              raise RuntimeError("Original narration data not found")
-          spots = json.loads(match.group(1))
-          assert len(spots) == 9 and all(len(s["t"]) == 4 for s in spots)
+          </svg></div><p class="note" data-i="legend"></p><p class="note" data-i="mapnote"></p>
+          <div class="controls" id="simControls"><button id="prev" class="secondary" data-i="prev"></button><button id="next" class="primary" data-i="next"></button><button id="walk" class="outline" data-i="walk"></button><button id="reset" class="outline" data-i="reset"></button></div>
+          <div id="gpsPanel" class="gps" hidden><p class="note" data-i="gpsnote"></p><div class="controls"><button id="startgps" class="primary" data-i="startgps"></button><button id="stopgps" class="outline" data-i="stopgps"></button></div><p id="gpsCount" class="note"></p><select id="calSelect" aria-label="GPS calibration stop"></select><div class="controls"><button id="savegps" class="secondary" data-i="savegps"></button><button id="exportgps" class="outline" data-i="export"></button><button id="importgps" class="outline" data-i="import"></button></div><textarea id="gpsJson" aria-label="Coordinates JSON" placeholder="JSON" hidden></textarea><div id="gpsStatus" class="status"></div></div>
+          </section>
+          <section class="panel" id="currentPanel"><div id="counter" class="counter"></div><h2 id="spotName" class="spotTitle"></h2><p id="topic" class="topic"></p><div class="wave" id="wave" aria-hidden="true"></div><div class="player">
+          <audio id="audio" preload="metadata" playsinline></audio>
+          <div class="audioRow"><button class="skip" id="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/><text x="12" y="15" font-size="7" fill="currentColor" stroke="none" text-anchor="middle">10</text></svg><span data-i="back"></span></button><button class="play" id="play"></button><button class="skip" id="forward"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/><text x="12" y="15" font-size="7" fill="currentColor" stroke="none" text-anchor="middle">10</text></svg><span data-i="forward"></span></button></div>
+          <div class="times"><span id="elapsed">00:00</span><input id="seek" type="range" min="0" max="1" step=".1" value="0" disabled><span id="duration">--:--</span></div><div class="speedRow"><span data-i="speed"></span><div class="speeds" id="speeds"></div></div><div class="status" id="audioStatus" aria-live="polite"></div><label class="auto"><input type="checkbox" id="auto"><span data-i="auto"></span></label></div>
+          <p class="narration" id="narration"></p><div class="nextline" id="nextInfo"></div></section>
+          <section class="panel routePanel"><div class="section"><h2 data-i="list"></h2><span class="tag" id="visitLabel"></span></div><div class="routegrid" id="routegrid"></div><div class="tourProgress"><div id="tourBar"></div></div></section></div>
+          <footer class="foot"><details><summary data-i="source"></summary><p data-i="disclaimer"></p><p>路线依据：用户提供的九站导向图及公开古树、古塔资料；第10–12站为建议补充顺序，新增点位为示意，非测绘图。现场标识优先。</p><a href="https://www.jiangyu.org/guang-xiao-si/" target="_blank" rel="noopener">现场导向牌照片（2024）</a><a href="https://wglj.gz.gov.cn/gzdt/wlzc/content/post_7729693.html" target="_blank" rel="noopener">广州市文旅局</a><a href="https://www.yuexiu.gov.cn/zjyx/yxjd/zjwh/content/post_8665058.html" target="_blank" rel="noopener">越秀区政府</a><a href="https://www.prdculture.org.cn/ygawlzxw/wzwhycr/202312/70630b08d2ea4390a9fa848963847709.shtml" target="_blank" rel="noopener">粤港澳文化遗产资料</a><a href="https://www.thepaper.cn/newsDetail_forward_29284585" target="_blank" rel="noopener">古建筑研究文章</a><a href="https://news.dayoo.com/guangzhou/202504/16/139995_54813327.htm" target="_blank" rel="noopener">广州日报：千年古树与诃子树（2025）</a><a href="https://huacheng.gz-cmc.com/pages/2022/10/11/b039b72b2fdf485e87def84bc205fda3.html" target="_blank" rel="noopener">广州日报：菩提树历史（2022）</a></details></footer></main>
+          <script>
+          const spots=[{"id":"kings","xy":[200,427],"n":["天王殿","天王殿","Four Heavenly Kings Hall","天王殿"],"k":["入寺第一站 · 中轴建筑","入寺第一站 · 中軸建築","Entrance · Central axis","最初の見学地・中軸建築"],"t":["欢迎来到广州光孝寺。第一站是天王殿，它位于山门之后，是进入寺院主要院落的重要过渡空间。光孝寺是广州历史悠久的古刹之一，1961年被列为第一批全国重点文物保护单位。天王殿的名称源于佛教四天王的传统形象。请留意屋檐、柱列和穿堂式空间，感受岭南寺院从街巷到庭院的层层转换。接下来请沿图示路线前往伽蓝殿。","歡迎嚟到廣州光孝寺。第一站係天王殿，位於山門後面，係進入寺院主要庭院嘅過渡空間。光孝寺係廣州歷史悠久嘅古剎之一，1961年列入第一批全國重點文物保護單位。天王殿嘅名稱源於佛教四天王嘅傳統形象。大家可以留意屋檐、柱列同穿堂式空間，感受由街巷行入庭院嘅變化。下一站係伽藍殿。","Welcome to Guangxiao Temple. Our first stop is the Four Heavenly Kings Hall, an important transition between the entrance gate and the main courtyards. This historic Guangzhou temple became a nationally protected heritage site in 1961. The hall takes its name from the traditional Buddhist figures of the Four Heavenly Kings. Notice the roof, columns and open passageway, which mark the transition from the busy city to the temple gardens. Our next stop is the Guardian Hall.","広州の光孝寺へようこそ。最初の見学地は天王殿です。山門の先にあり、主要な中庭へと導く空間です。光孝寺は歴史の長い寺院で、1961年に中国の全国重点文物保護単位に指定されました。殿の名前は仏教の四天王に由来します。軒や柱の並び、通り抜けられる構造に注目してください。次は伽藍殿です。"]},{"id":"guardian","xy":[87,350],"n":["伽蓝殿","伽藍殿","Guardian Hall","伽藍殿"],"k":["寺院文化 · 守护形象","寺院文化 · 守護形象","Temple culture · Guardians","寺院文化・守護の像"],"t":["这里是伽蓝殿。伽蓝一词源自古印度语言，传入中国后常用来指寺院或僧众居住的场所。中国寺院里的伽蓝殿与守护寺院的传统文化有关。不同寺院的造像和陈设并不完全相同。参观时可以观察殿宇的匾额、柱饰和屋脊，了解外来文化在岭南地区逐渐形成的本土艺术表达。下一站是吉祥殿。","呢度係伽藍殿。伽藍一詞源自古印度語言，傳入中國之後，常用嚟指寺院或者僧眾居住嘅地方。中國寺院嘅伽藍殿同守護寺院嘅傳統文化有關。唔同寺院嘅造像同陳設未必一樣。大家可以睇下匾額、柱飾同屋脊，了解外來文化點樣融入嶺南藝術。下一站係吉祥殿。","This is the Guardian Hall. The Chinese term jialan comes from an ancient Indian expression for a monastery or monastic residence. In Chinese temples, halls bearing this name are associated with the tradition of protecting the monastery. Their statues and furnishings vary from temple to temple. Look at the inscribed plaque, decorated pillars and roof ridge to see how imported traditions developed a local artistic language in southern China. Next is the Jixiang Hall.","ここは伽藍殿です。伽藍という言葉は古代インドの言語に由来し、中国では寺院や僧侶の住む場所を指すようになりました。伽藍殿は寺院を守護する伝統に関係しています。像や調度品は寺院によって異なります。扁額、柱の装飾、屋根の棟を見ながら、外来の文化が嶺南の芸術と融合した様子を感じてください。次は吉祥殿です。"]},{"id":"jixiang","xy":[87,270],"n":["吉祥殿","吉祥殿","Jixiang Hall","吉祥殿"],"k":["五祖文化 · 岭南殿宇","五祖文化 · 嶺南殿宇","Chan history · Architecture","禅宗の歴史・建築"],"t":["第三站是吉祥殿，公开建筑资料也称这里为五祖殿，与禅宗历史中的五祖弘忍有关。弘忍是唐代僧人，在禅宗传承叙事中与后来被称为六祖的慧能密切相关。吉祥殿位于大雄宝殿一侧，和其他殿宇共同形成主殿与两翼相呼应的空间。请从外部观察翘起的檐角与红色柱列，感受传统院落建筑的秩序。接下来前往观音殿。","第三站係吉祥殿，公開建築資料亦稱呢度為五祖殿，同禪宗歷史入面嘅五祖弘忍有關。弘忍係唐代僧人，喺禪宗傳承嘅歷史記述入面，同後來稱為六祖嘅慧能關係密切。吉祥殿喺大雄寶殿一側，同其他殿宇互相呼應。請由外面欣賞屋檐同紅色柱列，感受傳統庭院嘅布局。下一站係觀音殿。","Stop three is Jixiang Hall, also identified in published architectural studies as the Fifth Patriarch Hall. It is associated with Hongren, a Tang dynasty monk closely connected with Huineng in the historical accounts of Chan Buddhism. This hall stands beside the main hall and contributes to the balanced arrangement of buildings around the courtyard. Take a moment to notice the raised eaves and rows of columns. We will continue to Guanyin Hall.","第三の見学地は吉祥殿です。建築資料では五祖殿とも呼ばれ、唐代の僧である禅宗の五祖、弘忍に関係しています。弘忍は、後に六祖と呼ばれた慧能と深い関わりを持つ人物です。吉祥殿は大雄宝殿の側にあり、周辺の殿堂と調和した中庭を構成しています。反り上がる軒や柱の並びに注目してください。次は観音殿です。"]},{"id":"guanyin","xy":[87,125],"n":["观音殿","觀音殿","Guanyin Hall","観音殿"],"k":["造像艺术 · 文化象征","造像藝術 · 文化象徵","Sculpture · Cultural symbols","造像芸術・文化の象徴"],"t":["第四站来到观音殿。观音是东亚佛教艺术中广为人知的文化形象，不同年代的雕塑与绘画呈现出丰富的造型和地域特色。公开建筑记录显示，光孝寺观音殿曾于2023年重建。参观时可以关注屋顶的轮廓、匾额和殿内可公开观赏的造像细节。请保持安静，尊重现场参观及摄影规定。下一站是藏经楼。","第四站嚟到觀音殿。觀音係東亞佛教藝術入面廣為人知嘅文化形象，唔同年代嘅雕塑同繪畫有豐富嘅造型同地方特色。公開建築記錄顯示，光孝寺觀音殿曾經喺2023年重建。參觀嗰陣可以留意屋頂輪廓、匾額同公開展示嘅造像細節。請保持安靜，遵守現場參觀同影相規定。下一站係藏經樓。","Welcome to Guanyin Hall. Guanyin is a familiar cultural figure in East Asian Buddhist art, represented in many styles of sculpture and painting across regions and centuries. Published architectural accounts record that this hall was rebuilt in 2023. Observe the roof silhouette, inscribed plaques and any sculptures that are open to public viewing. Please keep your voice low and follow the temple's photography rules. Our next stop is the scripture library.","第四の見学地は観音殿です。観音は東アジアの仏教美術で広く知られ、時代や地域によってさまざまな彫刻や絵画の姿で表現されてきました。公開された建築資料によれば、この観音殿は2023年に再建されています。屋根の形、扁額、公開されている像の細部に注目してください。静かに見学し、撮影の規則を守りましょう。次は蔵経楼です。"]},{"id":"library","xy":[200,64],"n":["藏经楼","藏經樓","Scripture Library","蔵経楼"],"k":["古籍 · 文献传承","古籍 · 文獻傳承","Manuscripts · Cultural heritage","古典籍・文献の継承"],"t":["这里是藏经楼，位于本次路线的北端。传统寺院的藏经建筑承担典籍保存、整理与学习等功能。纸本、木刻印刷和手抄文献，都是了解古代知识传播的重要媒介。广州长期是海上交通和中外文化交往的重要城市，光孝寺也见证了这种交流。藏经楼内部是否开放，请以现场公告为准；即使只在外部参观，也可以留意多层建筑的比例和中轴线布局。下一站是六祖殿。","呢度係藏經樓，喺今次路線嘅北端。傳統寺院嘅藏經建築有保存、整理同學習典籍嘅功能。紙本文獻、木刻印刷同手抄本，都係了解古代知識傳播嘅重要媒介。廣州一直係海上交通同中外文化交流嘅重要城市，光孝寺亦見證呢段歷史。藏經樓內部開唔開放，要以現場公告為準。大家可以喺外面留意多層建築嘅比例同中軸布局。下一站係六祖殿。","This is the Scripture Library, at the northern end of our proposed route. Traditional temple libraries preserve, organize and provide space for the study of texts. Manuscripts, paper books and woodblock printing help us understand how knowledge travelled in the past. Guangzhou's maritime connections made the city a meeting place of cultures, and Guangxiao Temple reflects that history. Please check local notices before entering; the building's proportions and position on the central axis can also be appreciated from outside. Next is the Sixth Patriarch Hall.","ここは見学ルートの北端にある蔵経楼です。伝統的な寺院の蔵経施設は、典籍の保存、整理、学習などの役割を担ってきました。写本や木版印刷の書物は、古代の知識の伝達を知る手がかりです。海上交通の要地であった広州では、さまざまな文化が出会いました。内部の公開状況は現地の案内に従ってください。外観からも建物の比率や中軸上の配置を観察できます。次は六祖殿です。"]},{"id":"ancestor","xy":[313,125],"n":["六祖殿","六祖殿","Sixth Patriarch Hall","六祖殿"],"k":["慧能 · 唐代历史","慧能 · 唐代歷史","Huineng · Tang history","慧能・唐代の歴史"],"t":["第六站是六祖殿，又称祖堂。它纪念唐代僧人慧能。当地文物资料记载，公元676年，慧能在光孝寺削发受戒，这一历史传统使光孝寺成为研究中国禅宗文化的重要场所。附近的瘗发塔和菩提树也与慧能的历史记忆有关。请留意祖堂与庭院、古树之间的关系，体会建筑与历史人物纪念空间的结合。接下来前往泰佛殿。","第六站係六祖殿，又叫祖堂，紀念唐代僧人慧能。當地文物資料記載，公元676年，慧能喺光孝寺削髮受戒，令呢度成為研究中國禪宗文化嘅重要地方。附近嘅瘞髮塔同菩提樹亦同慧能嘅歷史記憶有關。大家可以留意祖堂、庭院同古樹之間嘅關係，感受建築點樣承載歷史人物嘅記憶。下一站係泰佛殿。","Stop six is the Sixth Patriarch Hall, also known as the ancestral hall. It commemorates Huineng, a monk of the Tang dynasty. Local heritage records connect his ordination at Guangxiao Temple in 676 with the history of Chinese Chan Buddhism. The nearby hair burial pagoda and bodhi tree also form part of this historical memory. Notice how the hall, courtyard and heritage trees create a commemorative landscape. Our next stop is the Thai Buddha Hall.","第六の見学地は六祖殿で、祖堂とも呼ばれます。唐代の僧、慧能を記念する建物です。文化財資料によれば、676年に慧能は光孝寺で剃髪し、戒を受けました。近くの瘞髪塔や菩提樹も慧能の歴史的な記憶と結び付いています。祖堂と中庭、古木がつくる景観に注目してください。次は泰仏殿です。"]},{"id":"thai","xy":[313,270],"n":["泰佛殿","泰佛殿","Thai Buddha Hall","泰仏殿"],"k":["海丝交流 · 东南亚艺术","海絲交流 · 東南亞藝術","Maritime exchange · Thai art","海上交流・タイの美術"],"t":["现在来到泰佛殿。它的名称体现了光孝寺与泰国佛教文化的联系，也为了解广州与东南亚之间的文化交往提供了一个窗口。不同地区的佛像艺术，在面部线条、衣纹、姿态与装饰上各有特点。可以在允许参观的范围内欣赏这些艺术细节，同时观察中国传统殿宇与东南亚文化元素的相遇。下一站是地藏殿。","而家嚟到泰佛殿。呢個名稱反映光孝寺同泰國佛教文化嘅聯繫，亦提供一個了解廣州同東南亞文化交流嘅窗口。唔同地方嘅佛像藝術，喺面部線條、衣紋、姿態同裝飾方面都有各自特色。大家可以喺容許參觀嘅範圍欣賞藝術細節，留意中國傳統殿宇同東南亞文化元素嘅相遇。下一站係地藏殿。","Here we are at the Thai Buddha Hall. Its name points to the temple's connection with Thai Buddhist culture and offers a window into Guangzhou's exchanges with Southeast Asia. Buddhist sculpture varies across regions in its facial features, drapery, posture and ornament. Within areas open to visitors, observe these artistic details and the meeting of Chinese temple architecture with Southeast Asian cultural influences. We will now continue to Ksitigarbha Hall.","泰仏殿に到着しました。この名前はタイの仏教文化とのつながりを示し、広州と東南アジアの文化交流を知る窓口となっています。仏像の顔立ち、衣のひだ、姿勢や装飾には地域ごとの特色があります。見学が許されている範囲で芸術的な細部を観察し、中国の伝統建築と東南アジアの文化が出会う様子を感じてください。次は地蔵殿です。"]},{"id":"earth","xy":[313,350],"n":["地藏殿","地藏殿","Ksitigarbha Hall","地蔵殿"],"k":["传统造像 · 人文关怀","傳統造像 · 人文關懷","Traditional art · Human values","伝統造像・人へのまなざし"],"t":["第八站是地藏殿。地藏是东亚佛教文化中的传统形象，在历代雕塑、绘画及民间叙事中，常与关怀、责任和纪念等人文主题相联系。传统寺院以不同的殿宇组织多样的艺术形象，也通过屋顶、柱列、匾额形成各具特点的空间。参观时请尊重正在使用殿堂的人，不打扰他人。下一站，我们将前往大雄宝殿。","第八站係地藏殿。地藏係東亞佛教文化嘅傳統形象，喺歷代雕塑、繪畫同民間敘事入面，經常同關懷、責任同紀念等人文主題有關。傳統寺院透過唔同殿宇安排多樣嘅藝術形象，亦用屋頂、柱列同匾額形成各有特色嘅空間。參觀時請尊重正在使用殿堂嘅人士，唔好打擾人哋。下一站係大雄寶殿。","Stop eight is Ksitigarbha Hall. Ksitigarbha is a traditional figure in East Asian Buddhist culture, associated in sculpture, painting and popular narratives with themes of care, responsibility and remembrance. Temple architecture organizes diverse artistic images in separate halls, each shaped by its roof, columns and inscriptions. Please respect people using the hall and avoid disturbing them. Our next stop is the main hall, the Mahavira Hall.","第八の見学地は地蔵殿です。地蔵は東アジアの仏教文化における伝統的な像で、彫刻、絵画、民間の物語では思いやりや責任、追憶などの主題と結び付いてきました。寺院では異なる殿堂に多様な芸術表現が配置され、屋根や柱、扁額によってそれぞれの空間が形作られています。ほかの人の妨げにならないよう見学しましょう。次は大雄宝殿です。"]},{"id":"mainhall","xy":[200,276],"n":["大雄宝殿","大雄寶殿","Mahavira Hall","大雄宝殿"],"k":["核心建筑 · 千年古刹","核心建築 · 千年古剎","Main hall · Architectural heritage","中心建築・歴史遺産"],"t":["第九站是大雄宝殿，也是光孝寺的核心建筑。它的创建可追溯至东晋，历代经历修缮与扩建。现存殿堂以宽阔的面阔、重檐歇山式屋顶和舒展的出檐著称，保留了岭南古建筑的重要历史特征。站在庭院中，可以观察层叠的屋檐、承托屋顶的斗拱以及殿前石构件，理解古代建筑如何兼顾结构、美观和南方气候。接下来，请依照现场标识前往大殿后方的诃子树，继续了解光孝寺的古树与古塔。","第九站係大雄寶殿，亦係光孝寺嘅核心建築。佢嘅創建可以追溯到東晉，歷代經過修繕同擴建。現存殿堂以寬闊嘅面闊、重檐歇山式屋頂同舒展嘅出檐聞名，保留嶺南古建築嘅重要歷史特徵。企喺庭院，可以觀察層疊屋檐、承托屋頂嘅斗拱同殿前石構件，了解古代建築點樣兼顧結構、美觀同南方氣候。跟住請按現場指示去大殿後面嘅訶子樹，繼續了解古樹同古塔。","Stop nine is the Mahavira Hall, the architectural heart of Guangxiao Temple. Its origins go back to the Eastern Jin dynasty, and the building has been repaired and expanded over successive centuries. The existing hall is noted for its broad frontage, double-eaved roof and sweeping overhangs. From the courtyard, look at the roof layers, interlocking brackets and stone elements to appreciate how historic builders responded to southern China's climate while creating a dignified space. Next, follow on-site signs toward the chebula tree behind the hall to explore the temple’s trees and pagoda.","第九の見学地は光孝寺の中心建築、大雄宝殿です。その創建は東晋時代にさかのぼり、歴代にわたり修理と拡張が行われました。現在の殿堂は幅広い正面、重層の入母屋屋根、大きく張り出した軒が特徴です。中庭から屋根の重なり、組物、石造部材を観察し、南方の気候に対応しながら美しい空間をつくった建築技術を感じてください。次は現地の案内に従い、大殿の裏手の訶子の木へ進みましょう。"]},{"id":"chebula","n":["诃子树","訶子樹","Chebula Tree","訶子の木"],"xy":[139,174],"k":["三国虞苑 · 岭南古树","三國虞苑 · 嶺南古樹","Yu Fan · Living heritage","虞翻・古樹の歴史"],"t":["现在来到第十站，诃子树。它位于大雄宝殿后方西侧。三国时期，东吴学者虞翻被贬至岭南，在这一带居住讲学。相传他的庭院种有许多诃子树，因此得名诃林，也称虞苑。后来家人舍宅为寺，成为光孝寺历史的开端。唐代鉴真来到广州时，也留下有关寺中诃子树的记载。如今，这棵珍贵的树让我们从植物与园林的角度，认识广州悠久的文教历史。参观时，请留意树干和树冠，不要攀折枝叶。","而家嚟到第十站，訶子樹。佢喺大雄寶殿後面西邊。三國時期，東吳學者虞翻被貶到嶺南，喺呢一帶居住同講學。相傳佢嘅庭院種咗好多訶子樹，所以叫做訶林，亦叫虞苑。後來佢屋企人將宅院改作寺院，成為光孝寺早期歷史嘅一部分。唐代鑑真嚟到廣州嗰陣，亦有記載寺入面嘅訶子樹。今日呢棵珍貴嘅樹，畀我哋從植物同園林了解廣州嘅文教歷史。參觀時記得愛護樹木，唔好攀折枝葉。","Welcome to stop ten, the chebula tree, or Terminalia chebula. It stands to the west behind the Mahavira Hall. In the Three Kingdoms period, the Eastern Wu scholar Yu Fan was exiled to southern China and taught in this area. Tradition associates his garden with groves of chebula trees. His family later donated the residence for use as a temple. The Tang dynasty monk Jianzhen also recorded trees of this species during his visit to Guangzhou. Today, this treasured tree connects the temple's garden landscape with the city's long educational history. Please enjoy it without damaging its branches or leaves.","第十の見学地は、訶子の木です。大雄宝殿の裏手、西側にあります。三国時代、呉の学者である虞翻は嶺南に移され、この一帯に住み、学問を教えました。その庭には多くの訶子の木が植えられていたと伝えられます。のちに家族が邸宅を寺院に提供したことが、光孝寺の初期の歴史につながりました。唐代の鑑真も広州を訪れた際、寺の訶子の木について記録を残しています。この貴重な木は広州の学問と庭園の歴史を伝えています。枝や葉を傷つけずに見学しましょう。"]},{"id":"hairpagoda","n":["瘗发塔","瘞髮塔","Hair Relic Pagoda","瘞髪塔"],"xy":[200,174],"k":["唐代古塔 · 六祖慧能","唐代古塔 · 六祖慧能","Tang heritage · Huineng","唐代の塔・慧能"],"t":["这里是第十一站，六祖瘗发塔。瘗，是埋藏的意思。按照寺院历史记载，唐仪凤元年，也就是公元六七六年，慧能在光孝寺削发受戒。相传这座塔与他剃度时留下的头发有关，因此得名瘗发塔。古塔为八角七层的砖塔，高约七点八米，采用仿楼阁式造型。请观察层层收分的塔身、檐口以及塔壁上的小龛。这些细节体现了古代砖塔的营造工艺。它也是研究光孝寺历史和禅宗文化的重要实物。参观时请勿触摸或攀爬塔身。","呢度係第十一站，六祖瘞髮塔。瘞即係埋藏嘅意思。根據寺院歷史記載，唐代儀鳳元年，即係公元六七六年，慧能喺光孝寺削髮受戒。相傳呢座塔同佢剃度時留下嘅頭髮有關，所以叫做瘞髮塔。古塔係八角七層嘅磚塔，高大約七點八米，外形仿照樓閣。大家可以留意一層比一層細嘅塔身、塔簷同牆上嘅小龕，欣賞古代磚塔嘅建築工藝。呢座塔亦係研究光孝寺同禪宗歷史嘅重要文物。請唔好觸摸或者攀爬塔身。","This is stop eleven, the Hair Relic Pagoda, associated with Huineng, the Sixth Patriarch of Chan Buddhism. Historical accounts record that Huineng was ordained here in 676, during the Tang dynasty. According to tradition, the pagoda commemorates his tonsure and marks the burial of his hair. This octagonal brick tower has seven levels and stands about 7.8 metres high. Its design imitates a multi-storey pavilion. Notice how the tower narrows toward the top, as well as its projecting eaves and small niches. These features illustrate historic brick construction. The pagoda is an important heritage site for studying the history of the temple and Chan Buddhism. Please do not touch or climb it.","第十一の見学地は、六祖慧能の瘞髪塔です。瘞髪とは、髪を埋めることを意味します。寺院の歴史によれば、唐の時代、西暦六七六年に慧能はこの寺で剃髪し、戒を受けました。この塔は、そのときの髪を埋めた場所に由来すると伝えられています。高さは約七・八メートルで、八角七層のれんが造りです。楼閣を模した形になっており、上に行くほど細くなる塔身、軒、小さな壁龕などに古い建築技術を見ることができます。光孝寺と禅宗の歴史を知る上で重要な文化遺産です。塔には触れず、登らないようにしましょう。"]},{"id":"bodhi","n":["菩提树","菩提樹","Bodhi Tree","菩提樹"],"xy":[261,174],"k":["海丝交流 · 古树传承","海絲交流 · 古樹傳承","Maritime exchange · Tree heritage","海上交流・古樹の継承"],"t":["最后来到第十二站，菩提树。它就在瘗发塔附近。据树旁碑记和历史资料，公元五零二年，来自印度的僧人智药三藏将菩提树引种到光孝寺。宋代，光孝菩提曾列入羊城八景。原来的古树在一七九七年的风灾中被毁，后来寺院从韶关南华寺移回同一传承的后代树木。眼前这一棵并不是当年原植的树，却延续了千余年的植物交流故事。请观察菩提树心形的叶片、细长的叶尖和舒展的树冠。古树保护也是今天寺院文化遗产保护的重要部分。至此，十二站文化导览结束，请依照现场标识继续参观或离开。","最後嚟到第十二站，菩提樹。佢就喺瘞髮塔附近。根據樹旁石碑同歷史資料，公元五零二年，印度僧人智藥三藏將菩提樹引種到光孝寺。宋代嘅光孝菩提曾經係羊城八景之一。原本嗰棵古樹喺一七九七年嘅風災中被毀，後來寺院由韶關南華寺移返同一傳承嘅後代樹木。眼前呢棵唔係當年親手種嗰棵，但延續咗千幾年嘅植物交流故事。大家可以留意佢心形嘅葉、細長嘅葉尖同舒展嘅樹冠。古樹保護亦係文化遺產保護嘅一部分。十二站導覽到呢度結束，請跟現場指示繼續參觀或者離開。","Our twelfth and final stop is the Bodhi tree beside the Hair Relic Pagoda. According to the nearby inscription and historical accounts, the Indian monk Zhiyao introduced a Bodhi tree to Guangxiao Temple in 502. In the Song dynasty, the temple's tree became one of Guangzhou's celebrated scenic sights. The original tree was destroyed in a storm in 1797. A descendant from the same lineage was later brought back from Nanhua Temple in Shaoguan. The tree before you is therefore not the original specimen, but continues a remarkable story of botanical and cultural exchange. Look for its heart-shaped leaves and long pointed tips. Protecting historic trees is part of preserving this temple's heritage. This concludes our twelve-stop guide. Please follow the on-site signs.","最後の第十二の見学地は、瘞髪塔のそばにある菩提樹です。石碑や歴史資料によれば、西暦五〇二年にインドの僧、智薬三蔵がこの寺に菩提樹を伝えました。宋代には光孝寺の菩提樹が広州の名勝、羊城八景の一つに選ばれました。最初の古木は一七九七年の暴風で失われ、その後、韶関の南華寺から同じ系統の子孫の木が移植されました。目の前の木は当初の木そのものではありませんが、長い植物交流の歴史を受け継いでいます。ハート形の葉と細長い葉先、広がる枝に注目してください。古樹の保護も文化遺産を守る大切な活動です。これで十二か所の案内は終了です。現地の表示に従って見学を続けるか、お帰りください。"]}];
+          const labels={"title":["光孝 · 随行","光孝 · 隨行","Guangxiao · Along the Way","光孝寺・音声ガイド"],"subtitle":["十二站一寺，沿着历史的足迹。","十二站一寺，沿住歷史嘅足跡。","Twelve stops through Guangzhou's heritage.","十二の見学地で歴史をたどる。"],"map":["参观路线图","參觀路線圖","Visitor route","見学ルート"],"mapnote":["保留原九站顺序，新增古树古塔三站。示意图非比例地图，通行以现场标识为准。","保留原有九站次序，新增古樹古塔三站。示意圖並非比例地圖，通行以現場標示為準。","The original nine stops plus three heritage stops. Schematic, not to scale; follow on-site signs.","元の九か所に古樹と古塔の三か所を追加した模式図です。現地の案内に従ってください。"],"sim":["模拟导览","模擬導覽","Demo walk","模擬見学"],"gps":["真实定位","真實定位","Live GPS","GPS測位"],"prev":["上一站","上一站","Previous stop","前の見学地"],"next":["下一站","下一站","Next stop","次の見学地"],"walk":["模拟行走","模擬行走","Auto walk","模擬歩行"],"stopwalk":["停止模拟","停止模擬","Stop walk","歩行を停止"],"reset":["从头参观","由頭參觀","Restart tour","最初から"],"play":["播放讲解","播放講解","Play guide","再生"],"pause":["暂停","暫停","Pause","一時停止"],"resume":["继续播放","繼續播放","Resume","再開"],"speed":["播放速度","播放速度","Speed","再生速度"],"back":["后退10秒","後退10秒","Back 10 sec","10秒戻る"],"forward":["快进10秒","快進10秒","Forward 10 sec","10秒進む"],"seek":["播放进度","播放進度","Playback progress","再生位置"],"auto":["到达景点后尝试自动播放","到達景點後嘗試自動播放","Try autoplay on arrival","到着時に自動再生を試す"],"list":["全部景点","全部景點","All twelve stops","全十二か所"],"visited":["已浏览","已瀏覽","Visited","見学済み"],"finish":["十二站路线已结束，请遵循现场出口标识。","十二站路線已結束，請跟現場出口標示。","Tour complete. Follow the exit signs.","見学終了。現地の出口案内に従ってください。"],"ready":["点击播放开启讲解","撳播放開始講解","Tap play to listen","再生ボタンを押してください"],"loading":["正在加载音频…","正在載入音訊…","Loading audio…","音声を読み込み中…"],"mp3":["MP3 讲解 · 支持拖动和跳转","MP3 講解 · 支援拖動同跳轉","MP3 · Seek and skip available","MP3・シーク可能"],"offline":["备用合成音质 · 支持拖动和跳转","備用合成音質 · 支援拖動同跳轉","Basic synthesized audio · Seek available","簡易合成音声・シーク可能"],"device":["设备语音 · 不支持进度拖动和跳转","裝置語音 · 唔支援進度拖動同跳轉","Device voice · Seeking unavailable","端末音声・シーク不可"],"noaudio":["本段音频暂不可用，请切换系统浏览器或阅读文字。","本段音訊暫時未能播放，請轉用系統瀏覽器或閱讀文字。","Audio unavailable. Try your system browser or read the text.","音声を利用できません。標準ブラウザーまたは文字解説をご利用ください。"],"tap":["浏览器限制自动播放，请点击播放按钮。","瀏覽器限制自動播放，請撳播放掣。","Autoplay blocked. Tap play to begin.","自動再生が制限されています。再生ボタンを押してください。"],"gpsnote":["现场模式：未预置真实坐标。须现场逐站采集；位置仅保存在本机。定位精度不足时不自动切换。","現場模式：未預置真實座標。要逐站採集；位置只儲存喺本機。定位唔夠準確時唔會自動切換。","No verified coordinates are preloaded. Calibrate on site. Locations stay on this device. Poor GPS accuracy blocks automatic switching.","確認済みの座標は未登録です。現地で登録してください。位置情報は端末内に保存され、精度が低いと自動切替しません。"],"startgps":["开启定位","開啟定位","Start GPS","GPS開始"],"stopgps":["停止定位","停止定位","Stop GPS","GPS停止"],"savegps":["保存此站坐标","儲存本站座標","Save stop location","現在地を登録"],"export":["导出坐标","匯出座標","Export locations","座標を書き出す"],"import":["导入坐标","匯入座標","Import locations","座標を読み込む"],"calibrated":["已校准","已校準","Calibrated","登録済み"],"fix":["正在获取位置，请在室外授权定位。","正在取得位置，請喺室外授權定位。","Acquiring position. Allow location access outdoors.","位置を取得しています。屋外で位置情報を許可してください。"],"badgps":["定位不可用或权限未开启。请使用 HTTPS 和系统浏览器。","定位未能使用或權限未開啟。請用 HTTPS 同系統瀏覽器。","GPS unavailable. Check permissions and use an HTTPS system browser.","位置情報を利用できません。許可とHTTPSを確認してください。"],"low":["定位精度不足，请等待稳定后再保存。","定位精度不足，請等穩定之後再儲存。","Accuracy too low. Wait for a better fix.","位置の精度が低いため、安定してから登録してください。"],"near":["已识别附近景点","已識別附近景點","Nearby stop detected","近くの見学地を検出"],"entrance":["入口","入口","Entrance","入口"],"exit":["出口方向","出口方向","Exit direction","出口方向"],"legend":["编号 = 景点 · 虚线 = 建议顺序 · 蓝点 = 模拟/已识别位置","編號 = 景點 · 虛線 = 建議順序 · 藍點 = 模擬/已識別位置","Numbers = stops · dashed line = sequence · blue = simulated/detected stop","番号＝見学地・破線＝順序・青＝模擬／検出位置"],"source":["资料来源及使用说明","資料來源及使用說明","Sources and notes","資料と注意事項"],"disclaimer":["文化导览 Demo，非寺方官方导航；不提供宗教功效承诺。语音为预设文案的合成配音。正式使用须经管理方授权并现场核验。","文化導覽 Demo，並非寺方官方導航；不提供宗教功效承諾。語音係預設文案合成配音。正式使用須經管理方授權及現場核驗。","Cultural guide demo, not official navigation. Narration uses prepared scripts and synthesized voices. Confirm access and permission before public use.","文化紹介デモであり、公式案内ではありません。用意された原稿の合成音声です。公開運用前に現地確認と許可が必要です。"]};
+
+          const $=id=>document.getElementById(id), ns="http://www.w3.org/2000/svg", a=$("audio");
+          const langs=["zh-CN","yue-HK","en-US","ja-JP"], speeds=[1,1.25,1.5,2];
+          function readStore(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch(e){return fallback}}
+          function store(key,v){try{localStorage.setItem(key,JSON.stringify(v))}catch(e){}}
+          let lang=Number(readStore("gx6-lang",0));if(![0,1,2,3].includes(lang))lang=0;
+          let rate=Number(readStore("gx6-rate",1));if(!speeds.includes(rate))rate=1;
+          let active=0,mode="sim",visited=new Set([0]), walkTimer=null,gpsWatch=null,lastFix=null,detected=null,candidate=null,candidateCount=0;
+          let cal=readStore("gx6-cal",{});if(!cal||typeof cal!=="object"||Array.isArray(cal))cal={};
+          let audioKind="none",speech=null,speechState="idle",audioMessage="ready",requested=false,trackAvailable=false,manifest=null,loadToken=0;
+          const tr=k=>labels[k]?.[lang]??k;
+          function fmt(x){if(!Number.isFinite(x)||x<0)return "--:--";const s=Math.floor(x);return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0")}
+          function el(name,attrs={},parent){const node=document.createElementNS(ns,name);Object.entries(attrs).forEach(([k,v])=>node.setAttribute(k,v));if(parent)parent.append(node);return node}
+          function renderMap(){
+           const b=$("buildings"),p=$("pins"),lines=$("routeLines");b.replaceChildren();p.replaceChildren();lines.replaceChildren();
+           // Arrows are a schematic visit order, not walkable directions or surveyed coordinates.
+           const routes=["M187 427 H146 Q138 427 138 417 V368 Q138 358 128 356 L100 351","M100 350 H114 Q122 350 122 342 V278 Q122 270 114 270 H100","M100 270 H114 Q122 270 122 262 V133 Q122 125 114 125 H100","M100 125 H125 Q136 125 136 113 V86 Q136 75 148 75 H173 L188 67","M212 67 L227 75 H252 Q264 75 264 86 V113 Q264 125 275 125 H300","M300 125 H288 Q280 125 280 133 V262 Q280 270 288 270 H300","M300 270 H288 Q280 270 280 278 V342 Q280 350 288 350 H300","M313 362 V367 Q313 378 301 378 H247 Q238 378 238 366 V302 Q238 290 226 290 L212 282","M188 286 V300 H141 Q130 300 130 289 V194 Q130 186 134 184","M151 174 H188","M212 174 H249"];
+           routes.forEach(path=>el("path",{d:path,"marker-end":"url(#arrow)"},lines));
+           spots.forEach((s,i)=>{
+            const [x,y]=s.xy;
+            const extraIcon={chebula:"#chebulaIcon",hairpagoda:"#hairTower",bodhi:"#bodhiIcon"}[s.id];
+            if(extraIcon){el("use",{href:extraIcon,transform:`translate(${x} ${y-25}) scale(${s.id==="hairpagoda"?.85:1})`},b)}
+            else{el("use",{href:s.id==="mainhall"||s.id==="library"?"#bigHall":"#hall",transform:`translate(${x} ${y-29}) scale(${s.id==="mainhall"?1.12:s.id==="library"?.8:.95})`},b)}
+            const g=el("g",{class:"mapPin"+(i===active?" active":""),transform:`translate(${x} ${y})`,tabindex:0,role:"button","aria-label":`${i+1} ${s.n[lang]}`,"aria-pressed":String(i===active)},p);
+            el("circle",{class:"pinCircle",r:10.5},g);
+            el("text",{class:"pinNum"},g).textContent=String(i+1);
+            const text=el("text",{class:"mapName",y:22},g);
+            const name=lang===2&&s.id==="hairpagoda"?"Relic Pagoda":s.n[lang];if(lang===2&&(name.length>15||extraIcon)){const w=name.split(" "),a1=w.slice(0,-1).join(" "),a2=w.at(-1);if(a1.length>17){const middle=Math.ceil(w.length/2);el("tspan",{x:0,dy:0},text).textContent=w.slice(0,middle).join(" ");el("tspan",{x:0,dy:11},text).textContent=w.slice(middle).join(" ")}else{el("tspan",{x:0,dy:0},text).textContent=a1;el("tspan",{x:0,dy:11},text).textContent=a2}}else{text.textContent=name}
+            g.onclick=()=>choose(i,true);g.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();choose(i,true)}};
+           });
+           $("entranceMap").textContent=tr("entrance");$("exitMap").textContent=tr("exit");
+           const loc=mode==="sim"?active:detected;const dot=$("locationDot");if(loc==null)dot.setAttribute("visibility","hidden");else{dot.setAttribute("visibility","visible");const [x,y]=spots[loc].xy;dot.setAttribute("transform",`translate(${x+17} ${y+2})`)}
+          }
+          function renderRoute(){
+           const box=$("routegrid");box.replaceChildren();
+           spots.forEach((s,i)=>{const btn=document.createElement("button");btn.className="routeitem"+(i===active?" active":"");btn.type="button";btn.setAttribute("aria-pressed",String(i===active));
+           const num=document.createElement("span");num.className="num";num.textContent=String(i+1).padStart(2,"0");const text=document.createElement("span"),n=document.createElement("span"),k=document.createElement("span");n.className="rname";n.style.display="block";n.textContent=s.n[lang];k.className="rdesc";k.style.display="block";k.textContent=s.k[lang];text.append(n,k);btn.append(num,text);if(visited.has(i)){const ck=document.createElement("span");ck.className="visitedMark";ck.textContent="✓";btn.append(ck)}btn.onclick=()=>choose(i,true);box.append(btn)});
+           $("visitLabel").textContent=`${tr("visited")} ${visited.size}/${spots.length}`;$("tourBar").style.width=`${visited.size/spots.length*100}%`;
+          }
+          function render(){
+           document.documentElement.lang=lang===1?"zh-Hant":langs[lang];$("language").value=String(lang);
+           document.querySelectorAll("[data-i]").forEach(node=>node.textContent=tr(node.dataset.i));
+           $("modeTag").textContent=tr(mode==="sim"?"sim":"gps");$("simMode").classList.toggle("active",mode==="sim");$("gpsMode").classList.toggle("active",mode==="gps");$("simControls").hidden=mode!=="sim";$("gpsPanel").hidden=mode!=="gps";
+           $("walk").textContent=tr(walkTimer?"stopwalk":"walk");$("prev").disabled=active===0;$("next").disabled=active===spots.length-1;
+           $("counter").textContent=`STOP ${String(active+1).padStart(2,"0")} / ${String(spots.length).padStart(2,"0")}`;$("spotName").textContent=spots[active].n[lang];$("topic").textContent=spots[active].k[lang];$("narration").textContent=spots[active].t[lang];$("nextInfo").textContent=active===spots.length-1?tr("finish"):`${tr("next")} · ${spots[active+1].n[lang]}`;
+           $("seek").setAttribute("aria-label",tr("seek"));$("back").setAttribute("aria-label",tr("back"));$("forward").setAttribute("aria-label",tr("forward"));renderMap();renderRoute();renderCal();updatePlayer();
+          }
+          function updatePlayer(){
+           const device=audioKind==="device",playing=device?speechState==="playing":!a.paused&&!a.ended;
+           $("currentPanel").classList.toggle("playing",playing);
+           $("play").textContent=tr(playing?"pause":(device?speechState==="paused":a.currentTime>0&&!a.ended)?"resume":"play");
+           const seekable=!device&&Number.isFinite(a.duration)&&a.duration>0&&trackAvailable;
+           $("seek").disabled=!seekable;$("back").disabled=!seekable;$("forward").disabled=!seekable;
+           $("elapsed").textContent=seekable?fmt(a.currentTime):"00:00";$("duration").textContent=seekable?fmt(a.duration):"--:--";
+           if(seekable){$("seek").max=String(a.duration);$("seek").value=String(a.currentTime)}else{$("seek").max="1";$("seek").value="0"}
+           $("audioStatus").textContent=tr(audioMessage);
+           document.querySelectorAll(".speed").forEach(b=>{b.classList.toggle("active",Number(b.dataset.speed)===rate);b.setAttribute("aria-pressed",String(Number(b.dataset.speed)===rate))});
+          }
+          function endSpeech(){if(speech&&"speechSynthesis" in window){speech=null;window.speechSynthesis.cancel()}speechState="idle"}
+          function resetTrack(){
+           loadToken++;requested=false;endSpeech();a.pause();audioKind="none";trackAvailable=false;audioMessage="ready";a.removeAttribute("src");a.load();a.playbackRate=rate;
+          }
+          function prepareTrack(){
+           const key=spots[active].id+"-"+lang,entry=manifest?.[key];
+           if(location.protocol==="file:"||(manifest&&(!entry||entry.kind==="missing"))){audioKind="device";trackAvailable=false;return}
+           audioKind="mp3";trackAvailable=true;a.src="audio/"+key+".mp3"+(entry?.version?"?v="+entry.version:"");a.playbackRate=rate;
+          }
+          async function initManifest(){
+           if(location.protocol==="file:")return;
+           try{const r=await fetch("audio/manifest.json",{cache:"no-cache"});if(r.ok){manifest=await r.json();if(!requested&&a.paused){resetTrack();prepareTrack();updatePlayer()}}}catch(e){}
+          }
+          function startDevice(){
+           const syn=window.speechSynthesis;if(!syn||typeof SpeechSynthesisUtterance==="undefined"){audioMessage="noaudio";requested=false;updatePlayer();return}
+           a.pause();trackAvailable=false;audioKind="device";endSpeech();
+           const prefs=[["zh-cn","cmn","zh-hans"],["yue","zh-hk"],["en-us","en-gb","en"],["ja-jp","ja"]][lang];
+           const vs=syn.getVoices(), voice=prefs.map(p=>vs.find(v=>v.lang.toLowerCase()===p||v.lang.toLowerCase().startsWith(p+"-"))).find(Boolean);
+           if(vs.length&&!voice){audioMessage="noaudio";requested=false;updatePlayer();return}
+           const u=new SpeechSynthesisUtterance(spots[active].t[lang]);u.lang=langs[lang];u.rate=rate;if(voice)u.voice=voice;speech=u;speechState="idle";audioMessage="loading";
+           u.onend=()=>{if(speech===u){speech=null;speechState="idle";requested=false;updatePlayer()}};
+           u.onerror=()=>{if(speech===u){speech=null;speechState="idle";requested=false;audioMessage="noaudio";updatePlayer()}};
+           let started=false;
+           u.onstart=()=>{if(speech===u){started=true;speechState="playing";audioMessage="device";updatePlayer()}};
+           try{syn.speak(u)}catch(e){speech=null;speechState="idle";requested=false;audioMessage="noaudio";updatePlayer();return}
+           setTimeout(()=>{if(speech===u&&!started){endSpeech();requested=false;audioMessage="noaudio";updatePlayer()}},6500);
+           updatePlayer();
+          }
+          async function begin(){
+           requested=true;
+           if(audioKind==="device"){
+             if(speechState==="paused"&&speech){window.speechSynthesis.resume();speechState="playing";updatePlayer()}else startDevice();return;
+           }
+           if(audioKind==="none")prepareTrack();
+           if(audioKind==="device"){startDevice();return}
+           const token=loadToken;audioMessage="loading";updatePlayer();
+           try{a.playbackRate=rate;await a.play();if(token!==loadToken)return;const entry=manifest?.[spots[active].id+"-"+lang];audioMessage=entry?.kind==="basic"?"offline":"mp3";updatePlayer()}
+           catch(err){if(token!==loadToken)return;if(err.name==="NotAllowedError"){requested=false;audioMessage="tap";updatePlayer()}else if(err.name!=="AbortError"){startDevice()}}
+          }
+          function togglePlay(){
+           if(audioKind==="device"&&speechState==="playing"){window.speechSynthesis.pause();speechState="paused";updatePlayer();return}
+           if(!a.paused){a.pause();requested=false;updatePlayer();return}
+           begin();
+          }
+          function jump(delta){if(!$("seek").disabled){a.currentTime=Math.max(0,Math.min(a.duration,a.currentTime+delta));updatePlayer()}}
+          function choose(i,manual=false){
+           if(!Number.isInteger(i)||i<0||i>=spots.length)return;
+           const changed=i!==active;active=i;visited.add(i);
+           if(changed){resetTrack();prepareTrack()}render();if(changed&&$("auto").checked)begin();
+          }
+          function setMode(m){if(mode===m)return;stopWalking();mode=m;if(m==="sim")stopGps();render();if(m==="gps")startGps()}
+          function stopWalking(){if(walkTimer){clearInterval(walkTimer);walkTimer=null}$("walk").textContent=tr("walk")}
+          function toggleWalking(){if(walkTimer){stopWalking();return}if(active===spots.length-1)choose(0);walkTimer=setInterval(()=>{if(requested||!a.paused||speechState==="playing"||speechState==="paused")return;if(active===spots.length-1){stopWalking();return}choose(active+1)},6500);$("walk").textContent=tr("stopwalk")}
+          function renderCal(){const select=$("calSelect"),old=select.value||spots[active].id;select.replaceChildren();spots.forEach((s,i)=>{let opt=document.createElement("option");opt.value=s.id;opt.textContent=`${i+1} ${s.n[lang]}${cal[s.id]?" ✓":""}`;select.append(opt)});select.value=spots.some(s=>s.id===old)?old:spots[active].id;$("gpsCount").textContent=`${tr("calibrated")} ${spots.filter(s=>validCoord(cal[s.id])).length}/${spots.length}`;if(!lastFix)$("gpsStatus").textContent=tr("fix")}
+          function validCoord(x){return x&&Number.isFinite(x.lat)&&Number.isFinite(x.lon)&&Math.abs(x.lat)<=90&&Math.abs(x.lon)<=180}
+          function distance(p,q){const r=Math.PI/180,lat=(q.lat-p.lat)*r,lon=(q.lon-p.lon)*r;const h=Math.sin(lat/2)**2+Math.cos(p.lat*r)*Math.cos(q.lat*r)*Math.sin(lon/2)**2;return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(Math.max(0,1-h)))}
+          function onPosition(pos){lastFix={lat:pos.coords.latitude,lon:pos.coords.longitude,accuracy:pos.coords.accuracy,time:Date.now()};$("gpsStatus").textContent=`GPS ±${Math.round(lastFix.accuracy)} m`;if(lastFix.accuracy>25){candidate=null;candidateCount=0;return}const ranked=spots.map((s,i)=>({i,d:validCoord(cal[s.id])?distance(lastFix,cal[s.id]):Infinity})).sort((a,b)=>a.d-b.d);const best=ranked[0];if(detected!=null&&validCoord(cal[spots[detected].id])&&distance(lastFix,cal[spots[detected].id])<27)return;if(best.d>18||ranked[1].d-best.d<7){candidate=null;candidateCount=0;if(detected!==null){detected=null;renderMap()}return}if(candidate===best.i)candidateCount++;else{candidate=best.i;candidateCount=1}if(candidateCount>=2){detected=best.i;$("gpsStatus").textContent=`${tr("near")} · ${spots[best.i].n[lang]} (±${Math.round(lastFix.accuracy)} m)`;choose(best.i)}}
+          function startGps(){if(gpsWatch!==null)return;if(!navigator.geolocation){$("gpsStatus").textContent=tr("badgps");return}$("gpsStatus").textContent=tr("fix");gpsWatch=navigator.geolocation.watchPosition(onPosition,()=>{$("gpsStatus").textContent=tr("badgps")},{enableHighAccuracy:true,maximumAge:0,timeout:15000})}
+          function stopGps(){if(gpsWatch!==null){navigator.geolocation.clearWatch(gpsWatch);gpsWatch=null}lastFix=null;detected=null;candidate=null;candidateCount=0}
+          $("startgps").onclick=startGps;$("stopgps").onclick=()=>{stopGps();renderMap();$("gpsStatus").textContent=tr("fix")};
+          $("savegps").onclick=()=>{if(!lastFix||lastFix.accuracy>25||Date.now()-lastFix.time>20000){$("gpsStatus").textContent=tr("low");return}cal[$("calSelect").value]={lat:lastFix.lat,lon:lastFix.lon};store("gx6-cal",cal);renderCal();$("gpsStatus").textContent=tr("calibrated")};
+          $("exportgps").onclick=()=>{$("gpsJson").hidden=false;$("gpsJson").value=JSON.stringify(cal,null,2);$("gpsJson").select()};
+          $("importgps").onclick=()=>{if($("gpsJson").hidden){$("gpsJson").hidden=false;return}try{let value=JSON.parse($("gpsJson").value);if(!value||typeof value!=="object"||Array.isArray(value))throw Error();let safe={};for(const s of spots){if(s.id in value){if(!validCoord(value[s.id]))throw Error();safe[s.id]={lat:value[s.id].lat,lon:value[s.id].lon}}}cal=safe;store("gx6-cal",cal);renderCal();$("gpsStatus").textContent=tr("calibrated")}catch(e){$("gpsStatus").textContent="Invalid JSON / 坐标格式不正确"}};
+          $("language").onchange=e=>{const resume=audioKind==="device"?speechState==="playing":!a.paused;lang=Number(e.target.value);store("gx6-lang",lang);resetTrack();prepareTrack();render();if(resume)begin()};
+          $("simMode").onclick=()=>setMode("sim");$("gpsMode").onclick=()=>setMode("gps");$("prev").onclick=()=>choose(active-1,true);$("next").onclick=()=>choose(active+1,true);$("walk").onclick=toggleWalking;$("reset").onclick=()=>{stopWalking();visited=new Set();resetTrack();choose(0);if(audioKind==="none"){prepareTrack();updatePlayer()}};
+          $("play").onclick=togglePlay;$("back").onclick=()=>jump(-10);$("forward").onclick=()=>jump(10);
+          $("seek").oninput=e=>{if(!$("seek").disabled)a.currentTime=Number(e.target.value)};
+          speeds.forEach(s=>{const btn=document.createElement("button");btn.className="speed";btn.dataset.speed=s;btn.textContent=s===1?"1.0×":s===2?"2.0×":s+"×";btn.onclick=()=>{rate=s;store("gx6-rate",s);a.playbackRate=s;if(speech){const playAgain=speechState==="playing";endSpeech();if(playAgain)startDevice();else{audioMessage="device";updatePlayer()}}updatePlayer()};$("speeds").append(btn)});
+          for(let i=0;i<29;i++){const e=document.createElement("i");e.style.setProperty("--h",`${8+(i*7%23)}px`);e.style.setProperty("--d",`${i*.06}s`);$("wave").append(e)}
+          ["loadedmetadata","durationchange","timeupdate","play","pause","ended","seeked"].forEach(evt=>a.addEventListener(evt,()=>{if(evt==="ended")requested=false;updatePlayer()}));
+          a.addEventListener("error",()=>{if(audioKind==="mp3"&&a.getAttribute("src")&&!requested){trackAvailable=false;audioKind="device";audioMessage="device";updatePlayer()}});
+          resetTrack();prepareTrack();render();initManifest();
+          </script></body></html>
+          GXHTML
+          touch _site/.nojekyll
+      - name: Generate 48 narration tracks with independent fallback
+        run: |
+          python - <<'GXAUDIO'
+          import asyncio, hashlib, json, re, shutil, subprocess, tempfile, time
+          from pathlib import Path
+          try:
+              import edge_tts
+          except ImportError:
+              edge_tts = None
+          site = Path("_site")
+          audio = site / "audio"
+          audio.mkdir(exist_ok=True)
+          cache = Path(".guide-audio-v6-cache")
+          cache.mkdir(exist_ok=True)
+          html = (site / "index.html").read_text(encoding="utf-8")
+          spots = json.loads(re.search(r"const spots=(\[.*?\]);\s*const labels=", html, re.S).group(1))
+          assert len(spots) == 12 and len({s["id"] for s in spots}) == 12
+          assert all(len(s["t"]) == 4 and all(s["t"]) for s in spots)
           voices = [
               ["zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural"],
               ["zh-HK-HiuGaaiNeural", "zh-HK-WanLungNeural", "zh-HK-HiuMaanNeural"],
               ["en-US-JennyNeural", "en-US-GuyNeural"],
               ["ja-JP-NanamiNeural", "ja-JP-KeitaNeural"],
           ]
-          audio = Path(".guide-audio-cache")
-          audio.mkdir(exist_ok=True)
-          site = Path("_site")
-          (site / "audio").mkdir(parents=True, exist_ok=True)
-          expected = {f"{s['id']}-{i}.mp3" for s in spots for i in range(4)}
-
+          basic_voices = [["cmn","zh"],["yue","zh-yue"],["en-us","en"],["ja"]]
           def valid(path):
-              if not path.is_file() or path.stat().st_size < 1024:
+              if not path.is_file() or path.stat().st_size <= 1000:
                   return False
               with path.open("rb") as f:
-                  header = f.read(3)
-              return header == b"ID3" or (header[0] == 255 and header[1] & 224 == 224)
+                  sig = f.read(3)
+              return sig == b"ID3" or (len(sig)==3 and sig[0]==255 and sig[1]&224==224)
+          def basic(text, index, target):
+              engine = shutil.which("espeak-ng")
+              encoder = shutil.which("lame")
+              if not encoder:
+                  return False
+              with tempfile.TemporaryDirectory() as td:
+                  wav = Path(td) / "speech.wav"
+                  # Japanese fallback: Open JTalk with a Japanese dictionary and voice.
+                  if index == 3 and shutil.which("open_jtalk"):
+                      try:
+                          dictionaries = [
+                              Path("/var/lib/mecab/dic/open-jtalk/naist-jdic"),
+                              Path("/usr/share/open_jtalk/dic"),
+                          ]
+                          dictionaries += [p.parent for p in Path("/var/lib/mecab/dic").rglob("sys.dic") if "open-jtalk" in str(p)]
+                          dic = next((p for p in dictionaries if (p/"sys.dic").is_file()), None)
+                          models = sorted(Path("/usr/share/hts-voice").rglob("*.htsvoice"))
+                          if dic and models:
+                              txt = Path(td)/"narration.txt"
+                              txt.write_text(text,encoding="utf-8")
+                              subprocess.run(["open_jtalk","-x",str(dic),"-m",str(models[0]),"-r","0.95","-ow",str(wav),str(txt)],
+                                  check=True,timeout=30,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                              if wav.is_file() and wav.stat().st_size>1000:
+                                  subprocess.run([encoder,"--silent","-m","m","-b","64",str(wav),str(target)],
+                                      check=True,timeout=25,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                                  if valid(target): return True
+                      except (subprocess.SubprocessError,OSError):
+                          pass
+                  if not engine: return False
+                  for voice in basic_voices[index]:
+                      try:
+                          wav.unlink(missing_ok=True)
+                          target.unlink(missing_ok=True)
+                          subprocess.run([engine,"-v",voice,"-s","145","-w",str(wav),"--",text],
+                              check=True, timeout=25, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                          if not wav.is_file() or wav.stat().st_size <= 1000: continue
+                          subprocess.run([encoder,"--silent","-m","m","-b","64",str(wav),str(target)],
+                              check=True,timeout=25,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+                          if valid(target): return True
+                      except (subprocess.SubprocessError,OSError):
+                          pass
+              target.unlink(missing_ok=True)
+              return False
 
-          async def generate():
-              # Complete Mandarin first, then English, Japanese, and Cantonese.
-              # Stop requesting a language after two consecutive failures; rerun later.
-              deadline = time.monotonic() + 900
-              for i in (0, 2, 3, 1):
+          async def main():
+              manifest = {}
+              deadline = time.monotonic() + 850
+              for i in [0,2,3,1]:
                   failures = 0
-                  preferred = 0
                   for s in spots:
-                      name = f"{s['id']}-{i}.mp3"
-                      dest = audio / name
-                      if valid(dest):
-                          print("Cached", name, flush=True)
-                          failures = 0
-                          continue
-                      if time.monotonic() >= deadline:
-                          print('Time budget reached; preserving completed audio.', flush=True)
-                          return
-                      if failures >= 2:
-                          print("Deferred after consecutive service errors:", name, flush=True)
-                          continue
-                      temp = audio / (name + ".part")
-                      success = False
-                      for offset in range(2):
-                          voice_idx = (preferred + offset) % len(voices[i])
-                          voice = voices[i][voice_idx]
-                          temp.unlink(missing_ok=True)
-                          try:
-                              options = {"rate": "-5%"}
-                              if "max_retries" in inspect.signature(edge_tts.Communicate).parameters:
-                                  options.update(max_retries=1, retry_delay=2.0)
-                              req = edge_tts.Communicate(s["t"][i], voice, **options)
-                              await asyncio.wait_for(req.save(str(temp)), timeout=40)
-                              if not valid(temp):
-                                  raise RuntimeError("Missing or invalid MP3")
-                              temp.replace(dest)
-                              preferred = voice_idx
-                              success = True
-                              print("Created", name, voice, flush=True)
-                              break
-                          except Exception as e:
+                      name=f"{s['id']}-{i}"
+                      text=s["t"][i]
+                      version=hashlib.sha256((str(i)+"|"+text+"|v6").encode()).hexdigest()[:16]
+                      target=audio/(name+".mp3")
+                      saved=cache/(version+".mp3")
+                      kind="missing"
+                      if valid(saved):
+                          shutil.copyfile(saved,target)
+                          kind="neural"
+                      elif edge_tts is not None and failures < 2 and time.monotonic() < deadline:
+                          for voice in voices[i][:2]:
+                              if time.monotonic() >= deadline: break
+                              temp=cache/(version+".part")
                               temp.unlink(missing_ok=True)
-                              print("Warning:", name, voice, type(e).__name__, str(e)[:350], flush=True)
-                              if offset == 0:
-                                  await asyncio.sleep(8)
-                      failures = 0 if success else failures + 1
-                      await asyncio.sleep(3 if success else 12)
-
-          asyncio.run(generate())
-          available = sorted(p.name for p in audio.glob("*.mp3") if p.name in expected and valid(p))
-          for name in available:
-              shutil.copy2(audio / name, site / "audio" / name)
-          for i, lang in enumerate(["Mandarin", "Cantonese", "English", "Japanese"]):
-              print(f"{lang}: {sum(n.endswith(f'-{i}.mp3') for n in available)}/9", flush=True)
-          print(f"Audio ready: {len(available)}/36", flush=True)
-          if not available:
-              raise RuntimeError("No usable audio was generated; leaving the previous website deployed.")
-
-          replacement = r"""const availableAudio = new Set(__AVAILABLE_AUDIO__);
-          const guideAudio = new Audio();
-          guideAudio.preload = "auto";
-          let audioTicket = 0;
-          const audioLabels = [
-           ["正在加载讲解…","正在播放 MP3","点击播放重试，或检查网络和媒体音量。","该景点 MP3 暂未生成，正在尝试设备语音。","设备语音不可用，暂请阅读文字讲解。","正在播放设备语音"],
-           ["正在載入講解…","正在播放 MP3","請重新撳播放，或檢查網絡同媒體音量。","呢個景點 MP3 暫未生成，正嘗試裝置語音。","裝置語音不可用，請先睇文字講解。","正在播放裝置語音"],
-           ["Loading narration…","Playing MP3","Tap Play again and check your connection and media volume.","MP3 not ready. Trying device speech.","Device speech unavailable. Please read the narration.","Playing device speech"],
-           ["音声を読み込み中…","MP3再生中","再生を押し直し、通信と音量をご確認ください。","MP3未生成。端末の音声を試します。","端末音声を利用できません。解説文をご覧ください。","端末音声を再生中"]
-          ];
-          function audioMessage(message){$("audioFeedback").textContent=message;}
-          function setPlaying(on){
-            speaking=on;
-            $("currentPanel").classList.toggle("playing",on);
-            $("play").textContent=on?d.playing:d.play;
-          }
-          function stopSpeech(){
-            audioTicket++;
-            guideAudio.onended=null;guideAudio.onerror=null;
-            guideAudio.pause();
-            guideAudio.removeAttribute("src");
-            guideAudio.load();
-            const old=utterance;utterance=null;
-            if("speechSynthesis" in window && old)window.speechSynthesis.cancel();
-            setPlaying(false);audioMessage("");
-          }
-          function fallbackSpeech(ticket){
-            if(ticket!==audioTicket)return;
-            const labels=audioLabels[lang];
-            audioMessage(labels[3]);
-            if(!("speechSynthesis" in window)){audioMessage(labels[4]);return}
-            const preferences=[["zh-CN","cmn-CN","zh"],["yue-HK","yue","zh-HK"],["en-US","en-GB","en"],["ja-JP","ja"]][lang];
-            const syn=window.speechSynthesis;
-            const vs=syn.getVoices();
-            const voice=preferences.map(p=>vs.find(v=>v.lang.toLowerCase()===p.toLowerCase())||vs.find(v=>v.lang.toLowerCase().startsWith(p.toLowerCase()+"-"))).find(Boolean);
-            if(!voice && vs.length){audioMessage(labels[4]);return}
-            const u=new SpeechSynthesisUtterance(spots[active].t[lang]);
-            u.lang=preferences[0];if(voice)u.voice=voice;u.rate=.95;
-            utterance=u;
-            let started=false;
-            u.onstart=()=>{if(ticket===audioTicket&&utterance===u){started=true;setPlaying(true);audioMessage(labels[5])}};
-            u.onend=()=>{if(ticket===audioTicket&&utterance===u){utterance=null;setPlaying(false);audioMessage("")}};
-            u.onerror=()=>{if(ticket===audioTicket&&utterance===u){utterance=null;setPlaying(false);audioMessage(labels[4])}};
-            try{syn.speak(u)}catch(e){utterance=null;audioMessage(labels[4]);return}
-            setTimeout(()=>{if(ticket===audioTicket&&utterance===u&&!started){utterance=null;syn.cancel();setPlaying(false);audioMessage(labels[4])}},6000);
-          }
-          function speak(){
-            stopSpeech();
-            const ticket=audioTicket;
-            const labels=audioLabels[lang];
-            const key=spots[active].id+"-"+lang+".mp3";
-            if(!availableAudio.has(key)){fallbackSpeech(ticket);return}
-            audioMessage(labels[0]);
-            guideAudio.onended=()=>{
-              if(ticket!==audioTicket)return;
-              setPlaying(false);audioMessage("");
-            };
-            guideAudio.onerror=()=>{
-              if(ticket!==audioTicket)return;
-              setPlaying(false);audioMessage(labels[2]);
-            };
-            guideAudio.src="audio/"+key;
-            guideAudio.play().then(()=>{
-              if(ticket!==audioTicket)return;
-              setPlaying(true);audioMessage(labels[1]);
-            }).catch(()=>{
-              if(ticket!==audioTicket)return;
-              setPlaying(false);audioMessage(labels[2]);
-            });
-          }"""
-          replacement = replacement.replace("__AVAILABLE_AUDIO__", json.dumps(available))
-          start = src.index("function stopSpeech(){")
-          end = src.index("function activate(", start)
-          src = src[:start] + replacement + "\n" + src[end:]
-          anchor = '<label class="auto">'
-          assert anchor in src
-          src = src.replace(anchor, '<p id="audioFeedback" aria-live="polite" style="font-size:12px;color:#716f62;margin:8px 0"></p>' + anchor, 1)
-          src = src.replace("语音使用浏览器语音合成，语种可用性取决于设备。", "优先播放已生成的 MP3；暂缺音频时尝试设备语音。自动播放取决于浏览器权限。")
-          src = src.replace("語音取決於裝置。", "優先播放 MP3，缺少音頻時嘗試裝置語音。")
-          src = src.replace("Audio depends on device voices.", "MP3 is preferred; missing files fall back to device speech.")
-          src = src.replace("音声は端末に依存します。", "MP3を優先し、未生成の場合は端末音声を試します。")
-          src = src.replace("DEMO 0.1", f"DEMO 0.3 / MP3 {len(available)}/36")
-          (site / "index.html").write_text(src, encoding="utf-8")
-          (site / ".nojekyll").touch()
-          PY
-      - name: Cache successful audio files
+                              try:
+                                  await asyncio.wait_for(edge_tts.Communicate(text,voice,rate="-4%").save(str(temp)),timeout=22)
+                                  if not valid(temp): raise RuntimeError("Empty audio")
+                                  temp.replace(saved)
+                                  shutil.copyfile(saved,target)
+                                  kind="neural"
+                                  failures=0
+                                  break
+                              except Exception as exc:
+                                  temp.unlink(missing_ok=True)
+                                  print(f"Warning: {name}: {voice}: {type(exc).__name__}",flush=True)
+                                  await asyncio.sleep(2)
+                          if kind=="missing":
+                              failures+=1
+                      if kind=="missing" and basic(text,i,target):
+                          kind="basic"
+                      if kind=="missing":
+                          target.unlink(missing_ok=True)
+                      manifest[name]={"kind":kind,"version":version+"-"+kind}
+                      print(f"{name}: {kind}",flush=True)
+                      if kind=="neural": await asyncio.sleep(.7)
+              (audio/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False),encoding="utf-8")
+              totals={k:sum(v["kind"]==k for v in manifest.values()) for k in ["neural","basic","missing"]}
+              print("V7 audio summary (48 tracks):",totals,flush=True)
+              for i,label in enumerate(["Mandarin","Cantonese","English","Japanese"]):
+                  print(f"{label}: {sum(v['kind']!='missing' for k,v in manifest.items() if k.endswith('-'+str(i)))}/12",flush=True)
+              if totals["missing"]:
+                  print("::warning::Some MP3 tracks are missing; the page will use device voice or show text.")
+              assert len(manifest)==len(spots)*4==48
+              assert all(valid(audio/(k+".mp3")) for k,v in manifest.items() if v["kind"]!="missing")
+          asyncio.run(main())
+          GXAUDIO
+      - name: Save successful neural audio
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
-          path: .guide-audio-cache
-          key: guide-mp3-v3-${{ hashFiles('index.html') }}-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Upload website
+          path: .guide-audio-v6-cache
+          key: gx-v7-audio-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload V7 website
         uses: actions/upload-pages-artifact@v4
         with:
           path: _site
-      - name: Deploy website
+      - name: Deploy V7 website
         id: deployment
         uses: actions/deploy-pages@v4
